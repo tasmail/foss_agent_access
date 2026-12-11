@@ -366,3 +366,14 @@ def test_a_non_ascii_result_goes_out_as_utf8_and_is_counted_that_way():
 	reply = json_reply({"note": "Привіт, світе"})
 	assert "Привіт" in reply.body and "\\u" not in reply.body
 	assert len(reply.body.encode()) == len('{"note":"Привіт, світе"}'.encode())
+
+
+def test_a_lone_surrogate_is_escaped_instead_of_breaking_the_utf8_encoding():
+	from foss_agent_access.reply import dumps, json_reply
+
+	assert dumps({"a": "Привіт"}) == '{"a":"Привіт"}'  # ordinary text stays readable
+	text = dumps({"id": "\ud800", "ok": "é"})
+	text.encode("utf-8")
+	assert json.loads(text) == {"id": "\ud800", "ok": "é"}
+	json_reply({"id": "\ud800"}).body.encode("utf-8")
+	assert tools._size({"id": "\ud800"}) > 0
