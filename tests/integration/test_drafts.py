@@ -140,6 +140,7 @@ def test_a_type_with_a_notification_is_refused_for_drafts_and_refused_in_the_pol
 	assert FrappeBackend().draft_blockers("Faa Order") == ["a notification"]
 	failed, message = draft("bob", {"customer": "C1"})
 	assert failed and "a notification" in message
+	frappe.set_user("Administrator")
 	settings = frappe.get_doc("Agent Access Settings")
 	with pytest.raises(frappe.ValidationError):
 		settings.save()  # the rules ask for drafts of Faa Order
@@ -194,9 +195,11 @@ def test_through_the_protocol_with_the_real_policy_and_roles():
 
 	listed = call("list_documents", {"doctype": "Faa Order", "fields": ["amount"]})
 	assert listed["result"]["isError"] is False
+	frappe.set_user("Administrator")
 	settings = frappe.get_doc("Agent Access Settings")
 	settings.set("rules", [{"role": "Faa User", "document_type": "Faa Customer", "read": 1}])
 	settings.save()
+	frappe.set_user(email("bob"))
 	closed = call("list_documents", {"doctype": "Faa Order", "fields": ["amount"]})
 	assert closed["result"]["isError"] is True and "not available" in closed["result"]["content"][0]["text"]
 

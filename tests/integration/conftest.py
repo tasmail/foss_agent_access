@@ -130,7 +130,12 @@ def build_world():
 				],
 				"permissions": [
 					{"role": "Faa User", "read": 1, "write": 1, "create": 1, "submit": 1},
-					{"role": "Faa Owner", "read": 1, "if_owner": 1},
+					{
+						"role": "Faa Owner",
+						"read": 1,
+						"write": 1,
+						"if_owner": 1,
+					},  # may write what she owns, may not create
 					{"role": "Faa Manager", "read": 1, "write": 1, "create": 1},
 					{"role": "Faa Manager", "read": 1, "permlevel": 1},
 				],
