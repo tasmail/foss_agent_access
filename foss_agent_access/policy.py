@@ -98,6 +98,9 @@ def denial(info):
 # Types whose insert has known external effects: never draftable, whatever the policy says (plan 6.2).
 NO_DRAFT = frozenset({"ToDo", "Communication", "Comment"})
 
+# Fields a draft may never set: besides the hidden and layout types, files (an assistant must not point at a stored file).
+NO_DRAFT_FIELDTYPES = HIDDEN_FIELDTYPES | {"Attach", "Attach Image", "Signature"}
+
 FORBIDDEN_DRAFT_KEYS = frozenset(
 	{
 		"doctype",
@@ -151,10 +154,30 @@ def draft_problem(info):
 	return None
 
 
-def rule_problems(rules, info_of):
-	"""The problems of a policy table, as texts; `info_of(doctype)` gives the type's info or None."""
+EVERYBODY = frozenset({"All", "Guest"})
+
+
+def connect_role_problems(roles):
+	"""A role that every user has cannot be the gate for who may connect."""
+	return [
+		f"The role {role} is held by every user and cannot be used here"
+		for role in roles
+		if role in EVERYBODY
+	]
+
+
+def can_draft(policy, roles):
+	"""Whether any rule that applies to these roles allows drafts (otherwise the draft tool could only fail)."""
+	return any(draft and role in roles for role, _doctype, _read, draft in policy.rules)
+
+
+def rule_problems(rules, info_of, blockers_of=None):
+	"""The problems of a policy table, as texts; `info_of(doctype)` gives the type's info or None and `blockers_of(doctype)`
+	what on the site would act on a draft of it. Rules of several roles combine as a union: the most permissive wins."""
 	problems, seen = [], set()
 	for role, doctype, read, draft in rules:
+		if role in EVERYBODY:
+			problems.append(f"The role {role} is held by every user and cannot be used in a rule")
 		if (role, doctype) in seen:
 			problems.append(f"{role} / {doctype} is listed twice")
 		seen.add((role, doctype))
@@ -165,6 +188,10 @@ def rule_problems(rules, info_of):
 			problems.append(f"{doctype} is closed to assistants ({denial(info)})")
 		elif draft and draft_problem(info):
 			problems.append(f"{doctype} cannot be drafted: {draft_problem(info)}")
+		elif draft and blockers_of and blockers_of(doctype):
+			problems.append(
+				f"{doctype} cannot be drafted here: {', '.join(blockers_of(doctype))} would act on it"
+			)
 		if not read and not draft:
 			problems.append(f"{role} / {doctype} allows nothing")
 	return problems
@@ -177,6 +204,7 @@ class Access:
 	policy: Policy
 	roles: frozenset
 	scopes: frozenset
+	label: str = ""  # the assistant's name, written on the drafts it makes
 
 	def allows(self, doctype, mode):
 		scope = "agent.draft" if mode == "draft" else "agent.read"

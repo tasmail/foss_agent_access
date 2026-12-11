@@ -47,6 +47,23 @@ def build_world():
 				"permissions": [{"role": r, "read": 1} for r in ROLES],
 			}
 		).insert()
+	if not frappe.db.exists("DocType", "Faa Secret"):
+		frappe.get_doc(
+			{
+				"doctype": "DocType",
+				"name": "Faa Secret",
+				"module": "Desk",
+				"custom": 1,
+				"autoname": "field:title",
+				"fields": [
+					{"fieldname": "title", "fieldtype": "Data", "label": "Title", "unique": 1, "reqd": 1},
+					{"fieldname": "note", "fieldtype": "Data", "label": "Note"},
+				],
+				"permissions": [{"role": "System Manager", "read": 1, "write": 1, "create": 1}],
+			}
+		).insert()
+	if not frappe.db.exists("Faa Secret", "L1"):
+		frappe.get_doc({"doctype": "Faa Secret", "title": "L1", "note": "SECRET-NOTE-L1"}).insert()
 	if not frappe.db.exists("DocType", "Faa Order Item"):
 		frappe.get_doc(
 			{
@@ -65,6 +82,8 @@ def build_world():
 						"label": "Child confidential",
 						"permlevel": 1,
 					},
+					{"fieldname": "ro_calc", "fieldtype": "Data", "label": "Computed", "read_only": 1},
+					{"fieldname": "att", "fieldtype": "Attach", "label": "File"},
 				],
 			}
 		).insert()
@@ -98,6 +117,16 @@ def build_world():
 						"label": "Items",
 						"options": "Faa Order Item",
 					},
+					{"fieldname": "ro_total", "fieldtype": "Data", "label": "Computed total", "read_only": 1},
+					{"fieldname": "code", "fieldtype": "Data", "label": "Code", "unique": 1},
+					{"fieldname": "linked", "fieldtype": "Link", "label": "Linked", "options": "Faa Secret"},
+					{
+						"fieldname": "linked_note",
+						"fieldtype": "Data",
+						"label": "Linked note",
+						"fetch_from": "linked.note",
+					},
+					{"fieldname": "user_link", "fieldtype": "Link", "label": "User link", "options": "User"},
 				],
 				"permissions": [
 					{"role": "Faa User", "read": 1, "write": 1, "create": 1, "submit": 1},

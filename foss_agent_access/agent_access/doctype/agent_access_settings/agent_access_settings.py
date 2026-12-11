@@ -3,6 +3,7 @@ from frappe.model.document import Document
 from frappe.utils import get_url
 
 from foss_agent_access import metadata, policy
+from foss_agent_access.frappe_backend import FrappeBackend
 from foss_agent_access.store import FrappeStore
 
 
@@ -32,7 +33,8 @@ class AgentAccessSettings(Document):
 			}
 
 		rules = [(row.role, row.document_type, bool(row.read), bool(row.draft)) for row in self.rules]
-		problems = policy.rule_problems(rules, info_of)
+		problems = policy.connect_role_problems([row.role for row in self.connect_roles])
+		problems += policy.rule_problems(rules, info_of, FrappeBackend().draft_blockers)
 		if problems:
 			frappe.throw("<br>".join(problems))
 

@@ -114,6 +114,7 @@ class FakeBackend:
 
 	def __init__(self, doctypes=(), rows=None, docs=None, blockers=None):
 		self.blockers = blockers or {}
+		self.labels, self.unreadable = [], set()
 		self.doctypes = {d["name"]: d for d in doctypes}
 		self.rows = rows or {}
 		self.docs = docs or {}
@@ -138,14 +139,21 @@ class FakeBackend:
 		self.calls.append(("draft_blockers", doctype))
 		return list(self.blockers.get(doctype, []))
 
-	def create_draft(self, doctype, values):
+	def create_draft(self, doctype, values, label=""):
 		self.calls.append(("create_draft", doctype, values))
+		self.labels.append(label)
 		return {"name": f"{doctype}-0001"}
 
+	def links_readable(self, links):
+		self.calls.append(("links_readable", tuple(links)))
+		return not any(link in self.unreadable for link in links)
 
-def open_access(*doctypes, drafts=(), scopes=("agent.read", "agent.draft"), roles=("Sales User",)):
+
+def open_access(
+	*doctypes, drafts=(), scopes=("agent.read", "agent.draft"), roles=("Sales User",), label="Test Assistant"
+):
 	"""An `Access` whose policy opens the given types for reading and the `drafts` types for drafting."""
 	from foss_agent_access.policy import Access, Policy
 
 	rules = tuple(("Sales User", name, True, name in drafts) for name in doctypes)
-	return Access(Policy(frozenset({"Sales User"}), rules), frozenset(roles), frozenset(scopes))
+	return Access(Policy(frozenset({"Sales User"}), rules), frozenset(roles), frozenset(scopes), label)
