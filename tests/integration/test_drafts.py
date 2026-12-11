@@ -8,7 +8,7 @@ import pytest
 from foss_agent_access import mcp_protocol, oauth, tools
 from foss_agent_access.frappe_backend import FrappeBackend
 from foss_agent_access.store import FrappeStore
-from tests.integration.helpers import ALL_ROLES, PUBLIC, email, enable_module, run_tool
+from tests.integration.helpers import ALL_ROLES, PUBLIC, email, enable_module, mcp_context, run_tool
 
 
 def draft(user, values, **extra):
@@ -183,15 +183,7 @@ def test_through_the_protocol_with_the_real_policy_and_roles():
 			}
 		).encode()
 		request = mcp_protocol.McpRequest("POST", {"Accept": "*/*"}, body, "application/json")
-		context = mcp_protocol.McpContext(
-			PUBLIC,
-			{"user": email("bob"), "scope": "agent.read agent.draft", "client_id": "aac_x", "name": "g"},
-			FrappeBackend(),
-			lambda: set(),
-			store.get_policy(),
-			frozenset(frappe.get_roles()),
-			"Integration Assistant",
-		)
+		context = mcp_context("bob", store)
 		return json.loads(mcp_protocol.serve(request, context).body)
 
 	listed = call("list_documents", {"doctype": "Faa Order", "fields": ["amount"]})
