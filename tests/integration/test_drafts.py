@@ -22,7 +22,8 @@ def order_count():
 def test_a_user_without_create_rights_cannot_make_a_draft_even_with_a_rule():
 	before = order_count()
 	failed, message = draft("olive", {"customer": "C1", "amount": 1})
-	assert failed and message == "Not permitted" and order_count() == before
+	assert (failed, message) == (True, "Not permitted")
+	assert order_count() == before
 
 
 def test_a_draft_is_docstatus_zero_owned_by_the_user_and_marked_as_the_assistants():
