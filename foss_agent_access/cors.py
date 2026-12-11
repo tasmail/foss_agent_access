@@ -11,18 +11,14 @@ EXPOSED_HEADERS = "WWW-Authenticate, Mcp-Session-Id"
 
 
 def is_our_path(path):
-	return path in config.CORS_PATHS or (isinstance(path, str) and path.startswith("/.well-known/oauth-"))
+	return path in config.CORS_PATHS
 
 
 def headers_for(origin, path, allowed_origins, preflight=False):
 	"""The CORS headers for a request, or {} when the origin is not registered or the route is not ours."""
 	if not isinstance(origin, str) or origin not in allowed_origins or not is_our_path(path):
 		return {}
-	headers = {
-		"Access-Control-Allow-Origin": origin,
-		"Vary": "Origin",
-		"Access-Control-Expose-Headers": EXPOSED_HEADERS,
-	}
+	headers = {"Access-Control-Allow-Origin": origin, "Access-Control-Expose-Headers": EXPOSED_HEADERS}
 	if preflight:
 		headers.update(
 			{
@@ -35,9 +31,12 @@ def headers_for(origin, path, allowed_origins, preflight=False):
 
 
 def add_headers(response, request):
-	"""`after_request` hook: add the headers to the response of one of our routes while the module is on."""
+	"""`after_request` hook: on our routes always `Vary: Origin`; the CORS headers while the module is on."""
+	if response is None or not is_our_path(request.path):  # Frappe passes no response after an HTTP exception
+		return
+	response.headers.add("Vary", "Origin")
 	origin = request.headers.get("Origin")
-	if not origin or not is_our_path(request.path):
+	if not origin:
 		return
 	from foss_agent_access import metadata, store
 

@@ -10,8 +10,17 @@ from foss_agent_access import config
 from foss_agent_access.reply import forbidden, json_reply
 
 
+def switched_off(was_enabled, enabled):
+	"""Whether saving the settings turned the module off, which revokes every grant."""
+	return bool(was_enabled) and not enabled
+
+
 def normalize_public_address(value):
-	"""`https://host[:port]` without a path, query, fragment or credentials; raises ValueError otherwise."""
+	"""`https://host[:port]` without a path, query, fragment or credentials; raises ValueError otherwise.
+
+	One spelling per site: lower case, ASCII (an internationalised name is written in punycode), no trailing dot, and
+	no port 0 or default port 443, so that the issuer and the resource compare as strings.
+	"""
 	text = (value or "").strip()
 	try:
 		parts = urlsplit(text)
@@ -29,6 +38,12 @@ def normalize_public_address(value):
 		or "?" in text
 	):
 		raise ValueError("The public address must be an https origin such as https://erp.example.com")
+	host = parts.hostname
+	if not host.isascii() or host.endswith(".") or parts.port in (0, 443):
+		raise ValueError(
+			"The public address must be written without a trailing dot, in ASCII (punycode for an international name) "
+			"and without the port 0 or 443"
+		)
 	return f"https://{parts.netloc.lower()}"
 
 
@@ -61,6 +76,7 @@ def authorization_server_metadata(base):
 		"authorization_endpoint": base + config.AUTHORIZE_PATH,
 		"token_endpoint": base + config.TOKEN_PATH,
 		"revocation_endpoint": base + config.REVOKE_PATH,
+		"revocation_endpoint_auth_methods_supported": ["none"],
 		"response_types_supported": ["code"],
 		"grant_types_supported": ["authorization_code", "refresh_token"],
 		"code_challenge_methods_supported": ["S256"],

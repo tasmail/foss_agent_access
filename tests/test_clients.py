@@ -175,6 +175,8 @@ def test_registration_checks_name_list_and_pinned_names(pinned):
 	clients.validate_registration("Team Bot", ["https://bot.example/cb"], False)
 	for name, uris in [
 		("", ["https://bot.example/cb"]),
+		(None, ["https://bot.example/cb"]),
+		(5, ["https://bot.example/cb"]),
 		("  ", ["https://bot.example/cb"]),
 		("x" * 141, ["https://bot.example/cb"]),
 		("example assistant", ["https://bot.example/cb"]),
@@ -193,20 +195,62 @@ def test_known_list_validation_rejects_bad_entries():
 	for change in [
 		{"client_id": "http://assistant.example/client.json"},
 		{"client_id": "https://assistant.example/client.json#f"},
+		{"client_id": "https://assistant.example/client.json#"},
+		{"client_id": "https://assistant.example/client.json?x=1"},
+		{"client_id": "https://assistant.example/client.json?"},
+		{"client_id": "https://user@assistant.example/client.json"},
+		{"client_id": "https://user:pw@assistant.example/client.json"},
+		{"client_id": "https://assistant.example"},
+		{"client_id": "https://assistant.example/"},
+		{"client_id": "https://assistant.example/a/./client.json"},
+		{"client_id": "https://assistant.example/a/../client.json"},
+		{"client_id": "https://assistant.example/a/%2e%2E/client.json"},
+		{"client_id": "https://assistant.example/a b.json"},
+		{"client_id": "https://assistant.example/a\nb.json"},
+		{"client_id": "https://assistant.example/a\\b.json"},
+		{"client_id": "https://localhost/client.json"},
+		{"client_id": "https://127.0.0.1/client.json"},
+		{"client_id": "https://[::1]/client.json"},
+		{"client_id": "https://intranet/client.json"},
+		{"client_id": "https://assistant.example:99999/client.json"},
+		{"client_id": "https://assistant.example/" + "a" * 500},
 		{"client_id": "aac_notaurl"},
+		{"client_id": None},
+		{"client_id": 5},
+		{"name": ""},
+		{"name": "  "},
+		{"name": " Padded "},
+		{"name": None},
+		{"name": 5},
+		{"name": "x" * 141},
+		{"loopback": None},
+		{"loopback": 1},
+		{"loopback": "yes"},
 		{"redirect_uris": []},
+		{"redirect_uris": None},
+		{"redirect_uris": "https://a.example/cb"},
+		{"redirect_uris": ["https://a.example/cb", "https://a.example/cb"]},
+		{"redirect_uris": [None]},
 		{"redirect_uris": ["http://evil.example/cb"]},
 		{"redirect_uris": ["https://x.example/cb#f"]},
 		{"loopback": False, "redirect_uris": ["http://localhost/callback"]},
 	]:
 		with pytest.raises(ValueError):
 			clients.validate_known([{**good, **change}])
+	for odd in (None, 5, "x", ["x"], {"name": "A"}):
+		with pytest.raises(ValueError):
+			clients.validate_known([odd])
+	clients.validate_known([{**good, "client_id": "https://assistant.example/" + "a" * 400}])
 	with pytest.raises(ValueError):
 		clients.validate_known([good, good])
 	with pytest.raises(ValueError):
+		clients.validate_known([good, {**good, "client_id": "https://other.example/c.json"}])
+	with pytest.raises(ValueError):
 		clients.validate_known([{**good, "extra": 1}])
 	with pytest.raises(ValueError):
-		clients.validate_known([good, {**good, "client_id": "https://other.example/c.json"}])
+		clients.validate_known(
+			[{**good, "name": "EXAMPLE assistant", "client_id": "https://other.example/c.json"}, good]
+		)
 
 
 def test_origins_are_the_https_origins_of_registered_uris(pinned):
@@ -214,10 +258,13 @@ def test_origins_are_the_https_origins_of_registered_uris(pinned):
 	store.add_admin_client(
 		"aac_a", "A", ["https://Bot.Example:8443/cb", "http://127.0.0.1/cb"], loopback=True
 	)
+	store.add_admin_client("aac_b", "B", ["https://Default.Example:443/cb", "https://[::1]:9/cb"])
 	assert clients.origins(store) == {
 		"https://assistant.example",
 		"https://fixed.example",
 		"https://bot.example:8443",
+		"https://default.example",
+		"https://[::1]:9",
 	}
 
 
@@ -229,3 +276,19 @@ def test_client_ids_are_random_and_prefixed():
 def test_the_loopback_rule_never_applies_to_a_registered_non_loopback_host():
 	c = clients.Client("aac_w", "W", ("http://evil.example/cb",), True, False)
 	assert not clients.redirect_allowed(c, "http://evil.example:81/cb")
+
+
+def test_a_client_edit_ends_the_grants_only_when_addresses_or_the_loopback_rule_change():
+	assert not clients.grants_must_end(["https://a.example/cb"], 0, ["https://a.example/cb"], False)
+	assert clients.grants_must_end(["https://a.example/cb"], 0, ["https://a.example/cb2"], 0)
+	assert clients.grants_must_end(
+		["https://a.example/cb"], 0, ["https://a.example/cb", "https://b.example/cb"], 0
+	)
+	assert clients.grants_must_end(["https://a.example/cb"], 0, [], 0)
+	assert clients.grants_must_end(["http://127.0.0.1/cb"], 0, ["http://127.0.0.1/cb"], 1)
+	assert clients.grants_must_end(["http://127.0.0.1/cb"], 1, ["http://127.0.0.1/cb"], 0)
+	assert not clients.grants_must_end(("a",), None, ["a"], 0)
+
+
+def test_the_name_is_trimmed():
+	assert clients.clean_name("  Team Bot ") == "Team Bot" and clients.clean_name(None) is None

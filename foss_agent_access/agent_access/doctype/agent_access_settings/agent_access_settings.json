@@ -13,7 +13,7 @@
    "fieldtype": "Check",
    "label": "Enabled",
    "default": "0",
-   "description": "While off, nothing is exposed: the metadata, authorization, token and MCP routes answer 403. Switching off revokes every grant."
+   "description": "While off, nothing is exposed: the metadata, authorization, token and MCP routes answer 403. Switching off by saving this form revokes every grant. Browser-based assistants may call the metadata, token and MCP routes from the https origins of the redirect addresses registered for the known assistants and the added clients."
   },
   {
    "fieldname": "public_address",

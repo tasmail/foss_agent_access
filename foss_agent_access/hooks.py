@@ -8,10 +8,11 @@ app_license = "mit"
 required_apps = ["frappe"]
 
 # The metadata documents are served by whitelisted methods; these redirects put them at the well-known paths of RFC 9728
-# (with the optional path suffix) and RFC 8414. The status is explicit because Frappe defaults to a cached 301.
+# (with the one path suffix of RFC 9728 that names our MCP endpoint: other suffixes are not redirected, and Frappe caches
+# every distinct redirected path) and RFC 8414. The status is explicit because Frappe defaults to a cached 301.
 website_redirects = [
 	{
-		"source": r"/\.well-known/oauth-protected-resource(/.*)?",
+		"source": r"/\.well-known/oauth-protected-resource(/api/method/foss_agent_access\.mcp\.handle)?",
 		"target": "/api/method/foss_agent_access.api.protected_resource_metadata",
 		"redirect_http_status": 307,
 	},
