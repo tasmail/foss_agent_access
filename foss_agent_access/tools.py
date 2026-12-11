@@ -190,18 +190,31 @@ def _value(value):
 	return value
 
 
-def _row(row, hidden):
-	"""A row without secrets or internal keys and with long texts cut."""
+def _row(row, hidden, children=None):
+	"""A row without secrets or internal keys and with long texts cut. `children` maps a table field to the Password
+	fields of its child type, which have their own names."""
+	children = children or {}
 	clean = {}
 	for key, value in row.items():
 		if key.startswith("__") or key in hidden:
 			continue
 		if isinstance(value, list):
-			value = [_row(child, hidden) if isinstance(child, dict) else _value(child) for child in value]
+			secret = hidden | set(children.get(key, ()))
+			value = [_row(child, secret) if isinstance(child, dict) else _value(child) for child in value]
 		elif isinstance(value, dict):
 			value = _row(value, hidden)
 		clean[key] = _value(value)
 	return clean
+
+
+def _child_secrets(info):
+	"""Table field name -> the Password fields of its child type."""
+	passwords = info.get("child_passwords") or {}
+	return {
+		f["fieldname"]: passwords.get(f.get("options"), ())
+		for f in info["fields"]
+		if f["fieldtype"] == "Table"
+	}
 
 
 def _hidden(info):
@@ -209,7 +222,17 @@ def _hidden(info):
 
 
 def _size(data):
-	return len(json.dumps(data, default=str).encode())
+	"""The real size in bytes of the JSON that is sent (UTF-8, not ASCII-escaped)."""
+	return len(json.dumps(data, default=str, ensure_ascii=False).encode())
+
+
+def _shrink(row):
+	"""A row cut to fit the result size: every text shortened (at most 4 bytes a character), so that one row always fits."""
+	limit = MAX_RESULT_BYTES // (4 * max(1, len(row)))
+	return {
+		key: (value[:limit] + "...[truncated]" if isinstance(value, str) and len(value) > limit else value)
+		for key, value in row.items()
+	}
 
 
 def search_doctypes(backend, args, access):
@@ -263,12 +286,17 @@ def list_documents(backend, args, access):
 	kept, size = [], 0
 	for row in rows[:limit]:
 		clean = _row(row, hidden)
+		if not kept and _size(clean) > MAX_RESULT_BYTES:
+			clean = _shrink(clean)  # a result always holds the first row, cut if it must be
 		size += _size(clean)
-		if size > MAX_RESULT_BYTES:
+		if kept and size > MAX_RESULT_BYTES:
 			has_more = True
 			break
 		kept.append(clean)
-	return {"doctype": info["name"], "rows": kept, "start": start, "has_more": has_more, "note": UNTRUSTED}
+	data = {"doctype": info["name"], "rows": kept, "start": start, "has_more": has_more, "note": UNTRUSTED}
+	if has_more:
+		data["next_start"] = start + len(kept)
+	return data
 
 
 def count_documents(backend, args, access):
@@ -283,7 +311,15 @@ def get_document(backend, args, access):
 	args = _arguments(args, ("doctype", "name"))
 	info = _info(backend, _text(args, "doctype", True), access)
 	name = _text(args, "name", True, 140)
-	document = _row(backend.get_doc(info["name"], name), _hidden(info))
+	raw = backend.get_doc(info["name"], name)
+	# Frappe blanks the fields of a higher permission level instead of removing them: keep only the fields this user
+	# may read (and the tables), so that an unreadable field is not even named.
+	readable = (
+		_selectable(info)
+		| {f["fieldname"] for f in info["fields"] if f["fieldtype"] == "Table"}
+		| {"doctype", "idx"}
+	)
+	document = _row({k: v for k, v in raw.items() if k in readable}, _hidden(info), _child_secrets(info))
 	if _size(document) > MAX_RESULT_BYTES:
 		raise ToolError("The document is too large to return")
 	return {"doctype": info["name"], "document": document, "note": UNTRUSTED}
@@ -421,7 +457,9 @@ def run(backend, name, args, access):
 	except ToolError as error:
 		return {"content": [{"type": "text", "text": str(error)}], "isError": True}, summary(name, args, None)
 	result = {
-		"content": [{"type": "text", "text": json.dumps(data, default=str, separators=(",", ":"))}],
+		"content": [
+			{"type": "text", "text": json.dumps(data, default=str, separators=(",", ":"), ensure_ascii=False)}
+		],
 		"isError": False,
 	}
 	return result, summary(name, args, data)

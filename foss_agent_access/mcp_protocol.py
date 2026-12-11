@@ -313,4 +313,4 @@ def _dispatch(method, params, version, context):
 			context.policy or policy.Policy(), frozenset(context.roles), frozenset(scopes_of(context.grant))
 		)
 		return _call_tool(context, name, arguments, access)
-	raise McpError(METHOD_NOT_FOUND, "Unknown MCP method", 404)
+	raise McpError(METHOD_NOT_FOUND, "Unknown MCP method", 200)

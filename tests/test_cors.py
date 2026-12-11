@@ -15,12 +15,13 @@ def test_a_registered_origin_gets_its_own_origin_back_and_no_credentials():
 	assert "Vary" not in headers  # added separately, on every response of ours, by `add_headers`
 	assert "Access-Control-Allow-Credentials" not in headers
 	assert "WWW-Authenticate" in headers["Access-Control-Expose-Headers"]
+	assert "Session" not in cors.ALLOWED_HEADERS + cors.EXPOSED_HEADERS
 	assert "Access-Control-Allow-Headers" not in headers
 
 
 def test_a_preflight_allows_the_assistant_headers():
 	headers = cors.headers_for(ORIGIN, config.MCP_PATH, ORIGINS, preflight=True)
-	for name in ("Authorization", "MCP-Protocol-Version", "Mcp-Session-Id", "Content-Type"):
+	for name in ("Authorization", "MCP-Protocol-Version", "Mcp-Method", "Mcp-Name", "Content-Type"):
 		assert name in headers["Access-Control-Allow-Headers"]
 
 

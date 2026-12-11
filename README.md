@@ -28,7 +28,9 @@ a hard denylist of types that is never open (`policy.py`: users and roles, permi
 files, communications, the OAuth and own tables, and every type of the Core, Integrations, Email and Custom modules, every
 settings type and child table), externally authored content (Issue, Lead) closed by default, secrets and layout fields never
 returned, field names and operators from fixed lists (no free-text SQL), at most 50 rows, 10 filters and 256 KB per result,
-long texts cut, results marked as untrusted data. A missing, closed and unreadable type give the same answer.
+long texts cut (a result always holds its first row and says where to continue with `next_start`), results marked as untrusted data, Password fields of child tables removed too.
+Malformed JSON in a request body never reaches the endpoint: Frappe answers it with its own error page before any hook runs, so
+the JSON-RPC parse error covers only invalid UTF-8 and an empty body. A missing, closed and unreadable type give the same answer.
 
 ## Policy and drafts (work package A4)
 
