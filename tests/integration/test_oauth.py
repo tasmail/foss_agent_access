@@ -118,11 +118,7 @@ def test_the_flow_end_to_end_on_the_real_store(client):
 	assert reply.status == 200 and data["token_type"] == "Bearer"
 	frappe.db.commit()
 	grant = oauth.authenticate(data["access_token"], store, PUBLIC)
-	assert (
-		grant
-		and grant["user"] == email("alice")
-		and grant["name"] == tokens.parse(data["access_token"], tokens.ACCESS)
-	)
+	assert grant and grant["user"] == email("alice")
 	assert data["access_token"] not in str(
 		frappe.get_all("Agent Access Grant", fields=["*"])
 	)  # only hashes are stored

@@ -311,7 +311,15 @@ def get_document(backend, args):
 	args = _arguments(args, ("doctype", "name"))
 	info = _info(backend, _text(args, "doctype", True))
 	name = _text(args, "name", True, 140)
-	document = _row(backend.get_doc(info["name"], name), _hidden(info), _child_secrets(info))
+	raw = backend.get_doc(info["name"], name)
+	# Frappe blanks the fields of a higher permission level instead of removing them: keep only the fields this user
+	# may read (and the tables), so that an unreadable field is not even named.
+	readable = (
+		_selectable(info)
+		| {f["fieldname"] for f in info["fields"] if f["fieldtype"] == "Table"}
+		| {"doctype", "idx"}
+	)
+	document = _row({k: v for k, v in raw.items() if k in readable}, _hidden(info), _child_secrets(info))
 	if _size(document) > MAX_RESULT_BYTES:
 		raise ToolError("The document is too large to return")
 	return {"doctype": info["name"], "document": document, "note": UNTRUSTED}

@@ -272,19 +272,19 @@ def test_a_password_field_of_a_child_table_is_not_returned_whatever_its_name():
 		{"item_code": "A", "child_pw": "***", "qty": 1},
 		{"item_code": "B", "child_pw": "*****", "qty": 2},
 	]
-	doc = {"name": "C", "items": rows, "child_pw": "kept: not a password here"}
+	doc = {"name": "C", "items": rows, "notes": "kept"}
 	b = FakeBackend([ORDER], docs={("Sales Order", "C"): doc})
 	document = run("get_document", {"doctype": "Sales Order", "name": "C"}, b)[1]["document"]
 	assert document["items"] == [{"item_code": "A", "qty": 1}, {"item_code": "B", "qty": 2}]
-	assert document["child_pw"] == "kept: not a password here"  # only the child type's own Password fields go
+	assert document["notes"] == "kept"  # only the child type's own Password fields go
 
 
 def test_a_table_of_an_unknown_child_type_still_loses_top_level_password_names():
 	b = FakeBackend(
-		[ORDER], docs={("Sales Order", "C"): {"name": "C", "other": [{"secret_note": "x", "ok": 1}]}}
+		[ORDER], docs={("Sales Order", "C"): {"name": "C", "items": [{"secret_note": "x", "ok": 1}]}}
 	)
 	document = run("get_document", {"doctype": "Sales Order", "name": "C"}, b)[1]["document"]
-	assert document["other"] == [{"ok": 1}]
+	assert document["items"] == [{"ok": 1}]
 
 
 def test_the_first_row_is_always_returned_even_when_alone_it_is_too_big_and_the_next_start_is_given():
@@ -317,3 +317,19 @@ def test_the_next_start_is_given_only_when_there_is_more():
 	assert data["has_more"] is True and data["next_start"] == 5
 	short = run("list_documents", {"doctype": "Sales Order", "limit": 50, "start": 55, "fields": ["name"]})[1]
 	assert short["has_more"] is False and "next_start" not in short
+
+
+def test_a_field_the_user_may_not_read_is_not_named_even_as_null():
+	doc = {
+		"name": "C",
+		"customer": "X",
+		"confidential": None,
+		"secret_note": "*****",
+		"unknown_field": 1,
+		"docstatus": 0,
+		"idx": 0,
+		"doctype": "Sales Order",
+	}
+	b = FakeBackend([ORDER], docs={("Sales Order", "C"): doc})
+	document = run("get_document", {"doctype": "Sales Order", "name": "C"}, b)[1]["document"]
+	assert document == {"name": "C", "customer": "X", "docstatus": 0, "idx": 0, "doctype": "Sales Order"}
