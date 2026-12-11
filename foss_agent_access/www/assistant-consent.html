@@ -1,6 +1,11 @@
 {% extends "templates/web.html" %}
 
 {% block page_content %}
+<style>
+	.assistant-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+	.assistant-actions .btn { min-height: 44px; min-width: 8rem; flex: 1 1 8rem; }
+	.assistant-actions .btn:focus-visible { outline: 3px solid #2490ef; outline-offset: 2px; }
+</style>
 <div class="container" style="max-width: 36rem">
 	<h1>{{ title | e }}</h1>
 	{% if error %}
@@ -24,7 +29,7 @@
 		{% endfor %}
 	</ul>
 	<p class="text-muted">{{ notice | e }}</p>
-	<form method="post" action="{{ action | e }}">
+	<form method="post" action="{{ action | e }}" class="assistant-actions">
 		<input type="hidden" name="csrf_token" value="{{ csrf_token | e }}">
 		<input type="hidden" name="request_id" value="{{ request_id | e }}">
 		<button type="submit" name="decision" value="approve" class="btn btn-primary">{{ approve | e }}</button>

@@ -35,3 +35,6 @@ before_uninstall = ["foss_agent_access.setup.before_uninstall"]
 
 # The activity log keeps 90 days by default (a setting).
 scheduler_events = {"daily": ["foss_agent_access.retention.clean"]}
+
+# A link in the portal menu of the website for every signed-in user.
+portal_menu_items = [{"title": "Connected assistants", "route": "/assistant-connections", "role": ""}]

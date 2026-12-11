@@ -15,6 +15,7 @@ ACTIVE_HOOKS = {
 	"auth_hooks",
 	"before_uninstall",
 	"scheduler_events",
+	"portal_menu_items",
 }
 
 ROOT = Path(__file__).resolve().parent.parent

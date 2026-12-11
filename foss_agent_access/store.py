@@ -211,6 +211,9 @@ class FrappeStore:
 		cutoff = frappe.utils.add_days(frappe.utils.now_datetime(), -days)
 		frappe.db.sql(f"delete from `tab{LOG}` where creation < %s", cutoff)
 
+	def full_name(self, user):
+		return frappe.utils.get_fullname(user)
+
 	def user_allowed(self, user):
 		"""The user is enabled and has a role the administrator lets connect assistants."""
 		if not frappe.db.get_value("User", user, "enabled"):

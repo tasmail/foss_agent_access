@@ -342,3 +342,9 @@ def test_a_grant_read_from_the_database_carries_its_name(fake):
 		revoked=0, access_expires="1", refresh_expires="2", last_used="3"
 	)
 	assert store.get_grant("g9")["name"] == "g9"
+
+
+def test_the_full_name_comes_from_frappe(fake):
+	frappe, store = fake
+	frappe.utils = types.SimpleNamespace(get_fullname=lambda user: "Name of " + user)
+	assert store.full_name("a@example.com") == "Name of a@example.com"

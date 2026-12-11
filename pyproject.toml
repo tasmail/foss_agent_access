@@ -20,10 +20,6 @@ frappe = ">=15.0.0,<16.0.0"
 line-length = 110
 target-version = "py310"
 
-# Frappe serves a website page from a file of the same name as its URL, and the URLs use hyphens.
-[tool.ruff.lint.per-file-ignores]
-"foss_agent_access/www/*.py" = ["N999"]
-
 [tool.ruff.format]
 indent-style = "tab"
 

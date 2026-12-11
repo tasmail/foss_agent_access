@@ -123,7 +123,7 @@ elif sys.argv[1] == "call":  # python3 connect.py call tools/list '{}'
 ```
 
 Then run `python3 connect.py call initialize '{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"qa","version":"1"}}'`,
-`call tools/list '{}'` and the calls of section 5. To use the 2026-07-28 revision send the headers described in the protocol
+`call tools/list '{}'` and the calls of section 6. To use the 2026-07-28 revision send the headers described in the protocol
 page of the specification.
 
 ## 4. Connect with MCP Inspector (check 16)
@@ -133,7 +133,35 @@ settings and enter the client id of the `QA client`. If Inspector's callback add
 exact path to the client (the port may differ because **Loopback** is ticked). Sign in as the throwaway user and approve on the
 consent page. Then list the tools and call each one. Record the client name and version and how it registered.
 
-## 5. The checks of the plan (section 9)
+## 5. The two pages in a browser (check 17)
+
+Do these in a private window with the throwaway user, once in Ukrainian and once in English (the user's language setting), at
+1280 and at 375 pixels width. Take a screenshot of each step.
+
+1. **Guest, authorize, login, consent.** Not signed in, open the address that `connect.py start` prints. Expect the login page,
+   and after signing in the consent page at `/assistant-consent?request_id=...` (not an error page). It shows the assistant
+   name, "known assistant" or "added by" with the administrator's full name, the signed-in user, the host the user returns
+   to (and a warning for a local address), the permissions in words (an `agent.draft` grant shows reading and drafts), and
+   two buttons at least 44 pixels high, stacked at 375 pixels, with a visible focus ring when reached with Tab.
+2. **Approve and Deny.** Approve: the browser goes to the registered redirect address with `code`, `state` and `iss`. Start
+   again and press Deny: `error=access_denied`, `state` and `iss`.
+3. **Repeated or stale.** After an Approve, press the browser's Back button and Approve again: the consent page answers in words
+   that the request expired or is not yours (never raw JSON). The same after switching the module off between opening the
+   page and pressing a button. A request opened by another user shows the same text. (A stale CSRF token, for example after
+   logging out in another tab, is refused by Frappe with its own page; that is known.)
+4. **Connected assistants.** Open the page from the portal menu and from the button on `Agent Access Settings`. It lists
+   only your live connections, with the assistant name, permissions in words, the connection and last renewal times in your
+   date format; a connection past 30 days or idle for 7 days is not listed. Press Disconnect: back on the page, the row is
+   gone and the token answers 401. A second user does not see the first user's connection and cannot disconnect it by posting its
+   name.
+5. **Headers.** With the session cookie, `curl -I` each of `/assistant-consent`, `/assistant-consent/`,
+   `/assistant-consent.html`, `/assistant-connections`, `/assistant-connections/`, `/assistant-connections.html`: every one
+   carries `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `Cache-Control: no-store`, `Pragma:
+   no-cache` and `Referrer-Policy: no-referrer`. A page that cannot be put in a frame must still be reachable by the
+   redirect after Approve (the policy has no `form-action`).
+6. **Guest on a page.** Signed out, open `/assistant-connections`: the login page, and after login the same page.
+
+## 6. The checks of the plan (section 9)
 
 | Check | What to do | Expect |
 | --- | --- | --- |
@@ -152,15 +180,15 @@ consent page. Then list the tools and call each one. Record the client name and 
 | 13 | Revoke on the "Connected assistants" page (`/assistant-connections`); disable the user; switch the module off; uninstall on a throwaway site | 401 at once; refresh also refused for a disabled user; off and uninstall revoke everything |
 | 14 | Open `Agent Access Log` | one row per tool call, with the type, record, row count and filter field names, and no arguments or results; rows older than the retention are removed by the daily job |
 | 15 | Send more than 60 calls in a minute; read more than 5,000 rows in a day; many authorize or token requests in a minute | 429 with `Retry-After`; the daily limit message; 429 on the guest routes |
-| 17 | Look at the consent and "Connected assistants" pages at 1280 and 375 pixels in Ukrainian and English | in the site shell, readable, the buttons work |
+| 17 | The browser steps of section 5 | as described there |
 
-## 6. The concurrency and wiring checks the unit tests cannot do
+## 7. The concurrency and wiring checks the unit tests cannot do
 
 Two redemptions of the same code at the same time: one succeeds, the other is `invalid_grant` and the grant is revoked. Two
 refreshes with the same token at the same time: the same. The consent POST with a cookie session and no CSRF token, and with an
 `Authorization` header, answers 403. The user's IP restriction applies to a token login. The DocType import ran on migrate.
 After each step look at `Error Log` for entries titled `Agent Access tool error`.
 
-## 7. Clean up
+## 8. Clean up
 
 Delete the `QA client`, the throwaway users and the role, switch the module off, and delete `~/.qa-assistant.json`.
