@@ -464,11 +464,16 @@ def definitions(scopes, can_draft=True):
 	]
 
 
+EMPTY_SUMMARY = {"document_type": None, "record_name": None, "row_count": 0, "filter_fields": ""}
+
+
 def summary(name, args, data):
 	"""What the log may keep of a call: the type, the record name, how many rows came back and the names (never the
-	values) of the filter fields. Never the arguments or the result."""
+	values) of the filter fields. Never the arguments or the result, and nothing at all of a call that failed: its
+	arguments are free text from the assistant. A call that succeeded was validated, so its filter fields are real ones."""
+	if not data:
+		return dict(EMPTY_SUMMARY)
 	args = args if isinstance(args, dict) else {}
-	doctype = args.get("doctype")
 	filters = args.get("filters")
 	if isinstance(filters, dict):
 		fields = list(filters)
@@ -476,9 +481,9 @@ def summary(name, args, data):
 		fields = [f[0] for f in filters if isinstance(f, (list, tuple)) and f]
 	else:
 		fields = []
-	data = data or {}
-	record = data.get("name") or (args.get("name") if name == "get_document" else None)
-	rows = len(data["rows"]) if "rows" in data else 1 if name == "get_document" and data else 0
+	record = data.get("name") or (data.get("document") or {}).get("name")
+	rows = len(data["rows"]) if "rows" in data else 1 if name == "get_document" else 0
+	doctype = data.get("doctype")
 	return {
 		"document_type": doctype[:140] if isinstance(doctype, str) else None,
 		"record_name": record[:140] if isinstance(record, str) else None,

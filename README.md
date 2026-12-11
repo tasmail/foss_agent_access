@@ -79,11 +79,21 @@ Frappe itself with its own page.
 
 Every tool call writes one row to `Agent Access Log` (user, assistant, tool, type, record name, number of rows, the names of
 the filter fields, `ok`, `error` or `limited`, duration, client address): never the arguments, the filter values or the
-result. System Manager can read and delete rows; a daily job deletes rows older than the retention (a setting, 90 days by
-default). Our own counters in the cache, since Frappe's rate limiter keys only on the address or a form field: 60 tool calls a
-minute per user and assistant (429 with `Retry-After`), 5,000 returned rows a day per connection (a failed tool result), and
-120 requests a minute per guest route (authorize, token, revoke) for the whole site (429). Listing the tools and pinging are
-not calls. The numbers are constants in `config.py`.
+result, and nothing at all of a failed call's free text (a failed call has no type or fields in its row). The user is stored as
+text, so a user can be deleted while the rows stay. A failing log write (a missing table, say) never breaks a call: it is
+swallowed and reported to the Error Log once a minute. System Manager can read and delete rows; a daily job deletes rows older
+than the retention (a setting, 1 to 3650 days, 90 by default; a bad value is refused when the settings are saved) in batches of
+5,000 with a commit between them, so that no run holds a long transaction.
+
+Our own counters in the cache, since Frappe's rate limiter keys only on the address or a form field: 60 tool calls a minute per
+user and assistant (429 with `Retry-After`; the limited call is logged once a minute, not once per refused call); 5,000 returned
+rows a day per connection (a failed tool result; a call that starts under the limit may overshoot by up to one result of 50 rows);
+30 drafts an hour per connection, and a `request_key` (optional, per connection, 10 minutes) so that a retried draft makes one;
+and for the guest routes (authorize, token, revoke) 30 requests a minute per address and 600 for the whole site. Only requests that
+passed the cheap validation (a known client, a registered redirect, a well-formed token) are counted, a refresh with a well-formed
+token has a bucket of its own, `Retry-After` is the real number of seconds left, and an authorize request over the limit gets a
+small page, not JSON. The cheap limiter runs before the policy and the roles are looked up. Listing the tools and pinging are not
+calls. The numbers are constants in `config.py`. With Redis down tool calls fail closed (an error) and the token route answers 500.
 
 How to test it all on a site: `docs/qa-test.md`.
 

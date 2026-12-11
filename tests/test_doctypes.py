@@ -131,3 +131,8 @@ def test_the_retention_setting_defaults_to_90_days():
 	assert (
 		fields["log_retention_days"]["fieldtype"] == "Int" and fields["log_retention_days"]["default"] == "90"
 	)
+
+
+def test_the_log_user_is_plain_text_so_that_a_user_can_be_deleted_before_the_rows_expire():
+	user = next(f for f in load("agent_access_log")["fields"] if f["fieldname"] == "user")
+	assert user["fieldtype"] == "Data" and "options" not in user

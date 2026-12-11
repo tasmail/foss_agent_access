@@ -4,6 +4,8 @@ A counter is anything with `incr(key, amount, ttl) -> new value` (the store keep
 rate limiter cannot do per user). An amount of 0 reads a counter.
 """
 
+import hashlib
+
 from foss_agent_access import config
 
 
@@ -38,7 +40,41 @@ def add_rows(counter, grant, rows, now):
 		counter.incr(f"rows:{grant['name']}:{day}", rows, 2 * 86400)
 
 
-def guest_limited(counter, route, now):
-	"""Whether a guest route (authorize, token, revoke) has had too many requests this minute on this site."""
+def guest_wait(counter, route, now, ip=""):
+	"""Seconds until a request of this guest route is accepted again, 0 when it is accepted now.
+
+	Counted per address and for the whole site, and only for requests that already passed the cheap validation, so that
+	junk cannot use up the allowance of real ones."""
+	minute, left = _window(now, 60)
+	site = counter.incr(f"guest:{route}:{minute}", 1, 120)
+	mine = counter.incr(f"guest:{route}:{ip}:{minute}", 1, 120) if ip else 0
+	if site > config.GUEST_PER_MINUTE or mine > config.GUEST_PER_IP_PER_MINUTE:
+		return max(1, int(left))
+	return 0
+
+
+def check_draft(counter, grant, now):
+	"""At most `DRAFTS_PER_HOUR` drafts an hour per grant."""
+	hour, left = _window(now, 3600)
+	if counter.incr(f"drafts:{grant['name']}:{hour}", 1, 7200) > config.DRAFTS_PER_HOUR:
+		raise Limited(left)
+
+
+def _key_name(grant, key):
+	return "draftkey:" + hashlib.sha256(f"{grant['name']}:{key}".encode()).hexdigest()
+
+
+def seen_key(counter, grant, key, now):
+	"""Reserve this `request_key` of the grant for 10 minutes; True when it was already reserved (a retry of a draft)."""
+	return counter.incr(_key_name(grant, key), 1, config.DRAFT_KEY_TTL) > 1
+
+
+def release_key(counter, grant, key):
+	"""Give the key back when the draft was not made, so that a corrected retry is not taken for a duplicate."""
+	counter.incr(_key_name(grant, key), -1, config.DRAFT_KEY_TTL)
+
+
+def once_per_window(counter, name, grant, now):
+	"""True the first time in each minute: used to log a limited call once, not once per refused call."""
 	minute, _ = _window(now, 60)
-	return counter.incr(f"guest:{route}:{minute}", 1, 120) > config.GUEST_PER_MINUTE
+	return counter.incr(f"{name}:{grant['user']}:{grant['client_id']}:{minute}", 1, 120) == 1

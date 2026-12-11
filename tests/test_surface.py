@@ -75,7 +75,7 @@ def test_nothing_prints_or_logs_and_only_the_tool_backend_writes_an_error_log():
 	for path in PACKAGE.rglob("*.py"):
 		source = path.read_text()
 		assert "print(" not in source and "logger" not in source, path
-		if path.name != "frappe_backend.py":
+		if path.name not in ("frappe_backend.py", "mcp.py"):
 			assert "log_error" not in source, path
 
 

@@ -18,11 +18,11 @@
  "fields": [
   {
    "fieldname": "user",
-   "fieldtype": "Link",
+   "fieldtype": "Data",
    "label": "User",
    "read_only": 1,
-   "options": "User",
    "in_list_view": 1,
+   "length": 140,
    "search_index": 1
   },
   {

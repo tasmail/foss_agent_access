@@ -14,6 +14,19 @@ def retention_days(value):
 	return days if 1 <= days <= MAX_DAYS else config.LOG_RETENTION_DAYS
 
 
+def setting_problem(value):
+	"""Why the retention setting cannot be saved, or None (an empty value means the default)."""
+	if value in (None, ""):
+		return None
+	try:
+		days = int(value)
+	except (TypeError, ValueError):
+		return "The retention must be a whole number of days"
+	if not 1 <= days <= MAX_DAYS:
+		return f"The retention must be between 1 and {MAX_DAYS} days"
+	return None
+
+
 def clean():
 	"""Scheduler job: delete the log rows older than the retention."""
 	from foss_agent_access.store import FrappeStore

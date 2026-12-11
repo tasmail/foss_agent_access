@@ -12,6 +12,7 @@ class FakeStore:
 		self.admin_clients = {}
 		self.pending, self.codes, self.grants = {}, {}, {}
 		self.counters, self.logs, self.deleted_before, self.retention_days = {}, [], None, None
+		self.ttls = {}
 		self.disabled_users = set()
 		self.full_names = {}
 		self.before_rotate = None  # a callable run between the read and the swap: a concurrent request
@@ -39,6 +40,7 @@ class FakeStore:
 		}
 
 	def incr(self, key, amount, ttl):
+		self.ttls[key] = ttl
 		self.counters[key] = self.counters.get(key, 0) + amount
 		return self.counters[key]
 

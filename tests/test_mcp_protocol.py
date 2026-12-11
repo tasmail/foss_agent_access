@@ -503,3 +503,148 @@ def test_the_assistants_name_reaches_the_draft_it_makes():
 	BACKEND.labels.clear()
 	reply, _ = call_draft("agent.read agent.draft")
 	assert reply.status == 200 and BACKEND.labels == ["Claude Code"]
+
+
+# --- A6 review: the log never breaks a call, the cheap limiter first, drafts capped, keys, nothing free-form in the log ---
+
+
+def test_a_failing_log_write_never_breaks_a_call_and_is_reported_once_a_minute():
+	from foss_agent_access import audit
+
+	reports, writes = [], []
+
+	def broken(row):
+		writes.append(row)
+		raise RuntimeError("the log table is gone")
+
+	counter = FakeStore()
+	safe = audit.safe_writer(broken, counter, lambda: reports.append(1), clock=lambda: 1_800_000_000.0)
+	safe({"x": 1})
+	safe({"x": 2})
+	assert len(writes) == 2 and reports == [1]  # swallowed, reported once
+	safe_report_fails = audit.safe_writer(broken, counter, lambda: 1 / 0, clock=lambda: 1_800_000_060.0)
+	safe_report_fails({"x": 3})  # not even a failing report breaks the caller
+	good = []
+	audit.safe_writer(good.append, counter, lambda: None)({"y": 1})
+	assert good == [{"y": 1}]
+
+
+def test_a_tool_call_whose_log_write_fails_still_returns_its_result_and_a_draft_is_not_reported_as_failed():
+	from foss_agent_access import audit
+
+	counter = fresh()
+
+	def broken(row):
+		raise RuntimeError("no table")
+
+	ctx = context(counter=counter)
+	ctx.log = audit.safe_writer(broken, counter, lambda: None)
+	message = json.dumps(
+		rpc(
+			"tools/call",
+			{"name": "list_documents", "arguments": {"doctype": "Sales Order", "fields": ["name"]}},
+		)
+	).encode()
+	reply = mcp.serve(mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json"), ctx)
+	assert reply.status == 200 and json.loads(reply.body)["result"]["isError"] is False
+	values = {"doctype": "Sales Order", "values": {"customer": "C"}}
+	ctx = context("agent.read agent.draft", counter=counter)
+	ctx.log = audit.safe_writer(broken, counter, lambda: None)
+	message = json.dumps(rpc("tools/call", {"name": "create_draft", "arguments": values})).encode()
+	reply = mcp.serve(mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json"), ctx)
+	assert json.loads(reply.body)["result"]["isError"] is False
+
+
+def test_a_limited_call_is_logged_once_per_minute_not_once_per_refused_call():
+	counter = fresh()
+	for _ in range(60):
+		call(counter)
+	LOGS.clear()
+	for _ in range(5):
+		assert call(counter)[0].status == 429
+	assert [row["result"] for row in LOGS] == ["limited"]
+
+
+def test_a_refused_call_does_not_look_up_the_policy_or_the_roles():
+	counter = fresh()
+	for _ in range(60):
+		call(counter)
+	looked = []
+	ctx = context(counter=counter)
+	ctx.policy = lambda: looked.append("policy") or POLICY
+	ctx.roles = lambda: looked.append("roles") or frozenset({"Sales User"})
+	message = json.dumps(
+		rpc("tools/call", {"name": "list_documents", "arguments": {"doctype": "Sales Order"}})
+	).encode()
+	reply = mcp.serve(mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json"), ctx)
+	assert reply.status == 429 and looked == []
+	counter2 = fresh()
+	ctx = context(counter=counter2)
+	ctx.policy = lambda: looked.append("policy") or POLICY
+	ctx.roles = lambda: looked.append("roles") or frozenset({"Sales User"})
+	assert (
+		mcp.serve(mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json"), ctx).status
+		== 200
+	)
+	assert "policy" in looked and "roles" in looked
+
+
+def test_a_tool_that_raises_unexpectedly_is_logged_as_an_error_with_no_free_text(monkeypatch):
+	counter = fresh()
+
+	def boom(*args):
+		raise RuntimeError("secret detail")
+
+	monkeypatch.setitem(mcp.tools.HANDLERS, "get_document", boom)
+	reply, body = call(
+		counter, "get_document", {"doctype": "Sales Order", "name": "<free text from the assistant>"}
+	)
+	assert reply.status == 200 and body["result"]["isError"] is True and "secret" not in reply.body
+	assert len(LOGS) == 1 and LOGS[0]["result"] == "error" and LOGS[0]["document_type"] is None
+	assert "free text" not in json.dumps(LOGS)
+
+
+def test_the_log_keeps_no_text_of_a_failed_call():
+	counter = fresh()
+	call(
+		counter,
+		"list_documents",
+		{"doctype": "Not A Real Type <script>", "filters": [["made up field", "=", 1]]},
+	)
+	assert (
+		LOGS[0]["document_type"] is None and LOGS[0]["filter_fields"] == "" and LOGS[0]["result"] == "error"
+	)
+
+
+def draft_call(counter, **extra):
+	values = {"doctype": "Sales Order", "values": {"customer": "C"}, **extra}
+	return call(counter, "create_draft", values, scope="agent.read agent.draft")
+
+
+def test_drafts_are_capped_per_grant_per_hour():
+	counter = fresh()
+	for _ in range(30):
+		assert draft_call(counter)[0].status == 200
+	reply, _ = draft_call(counter)
+	assert reply.status == 429 and int(reply.headers["Retry-After"]) >= 1
+	assert call(counter)[0].status == 200  # reads are not drafts
+
+
+def test_the_same_request_key_makes_one_draft_and_a_failed_draft_gives_the_key_back():
+	counter = fresh()
+	before = len([c for c in BACKEND.calls if c[0] == "create_draft"])
+	first = draft_call(counter, request_key="k1")[1]["result"]
+	second = draft_call(counter, request_key="k1")[1]["result"]
+	assert (
+		first["isError"] is False
+		and second["isError"] is True
+		and "already made" in second["content"][0]["text"]
+	)
+	assert len([c for c in BACKEND.calls if c[0] == "create_draft"]) == before + 1
+	other = draft_call(counter, request_key="k2")[1]["result"]
+	assert other["isError"] is False
+	bad = {"doctype": "Sales Order", "values": {"nope": 1}, "request_key": "k3"}
+	assert call(counter, "create_draft", bad, scope="agent.read agent.draft")[1]["result"]["isError"] is True
+	assert (
+		draft_call(counter, request_key="k3")[1]["result"]["isError"] is False
+	)  # the failed try released the key

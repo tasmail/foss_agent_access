@@ -11,7 +11,13 @@ then rolled back so that the caller's next statement sees the winner's row.
 
 import frappe
 
-from foss_agent_access.config import RETIRED_ENTRY, RETIRED_KEEP, Settings
+from foss_agent_access.config import (
+	LOG_DELETE_BATCH,
+	LOG_DELETE_BATCHES,
+	RETIRED_ENTRY,
+	RETIRED_KEEP,
+	Settings,
+)
 from foss_agent_access.policy import Policy, may_connect
 
 GRANT = "Agent Access Grant"
@@ -208,8 +214,15 @@ class FrappeStore:
 		return frappe.db.get_single_value(SETTINGS, "log_retention_days")
 
 	def delete_logs_older_than(self, days):
+		"""Delete in batches of a few thousand, committing between them, so that one run never holds a long transaction;
+		a run is capped, the next day's run continues."""
 		cutoff = frappe.utils.add_days(frappe.utils.now_datetime(), -days)
-		frappe.db.sql(f"delete from `tab{LOG}` where creation < %s", cutoff)
+		for _ in range(LOG_DELETE_BATCHES):
+			frappe.db.sql(f"delete from `tab{LOG}` where creation < %s limit {int(LOG_DELETE_BATCH)}", cutoff)
+			deleted = frappe.db._cursor.rowcount
+			frappe.db.commit()
+			if deleted < LOG_DELETE_BATCH:
+				break
 
 	def full_name(self, user):
 		return frappe.utils.get_fullname(user)

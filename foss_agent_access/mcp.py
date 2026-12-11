@@ -2,7 +2,7 @@
 
 import frappe
 
-from foss_agent_access import auth, clients, mcp_protocol
+from foss_agent_access import audit, auth, clients, mcp_protocol
 from foss_agent_access.api import to_response
 from foss_agent_access.frappe_backend import FrappeBackend
 from foss_agent_access.metadata import active_address
@@ -17,18 +17,21 @@ def handle():
 	if refusal:
 		return to_response(refusal)
 	request = frappe.request
-	client = clients.find_client(grant["client_id"], store)
 	context = mcp_protocol.McpContext(
 		active_address(settings),
 		grant,
 		FrappeBackend(),
 		lambda: clients.origins(store),
-		store.get_policy(),
-		frozenset(frappe.get_roles()),
+		store.get_policy,
+		lambda: frozenset(frappe.get_roles()),
 		store,
-		store.add_log,
+		audit.safe_writer(
+			store.add_log,
+			store,
+			lambda: frappe.log_error(title="Agent Access: the activity log cannot be written"),
+		),
 		frappe.local.request_ip,
-		client.name if client else "unknown",
+		lambda: getattr(clients.find_client(grant["client_id"], store), "name", "unknown"),
 	)
 	return to_response(
 		mcp_protocol.serve(
