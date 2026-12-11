@@ -16,7 +16,7 @@ class Reply:
 
 
 def json_reply(data, status=200, no_store=False, headers=None):
-	reply = Reply(status, json.dumps(data, separators=(",", ":")), dict(headers or {}))
+	reply = Reply(status, json.dumps(data, separators=(",", ":"), ensure_ascii=False), dict(headers or {}))
 	if no_store:
 		reply.headers.update(NO_STORE)
 	return reply
