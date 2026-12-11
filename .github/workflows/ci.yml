@@ -31,7 +31,7 @@ jobs:
   # The files that import Frappe (the permission-aware backend, the store, the DocTypes) run here on a real bench, with
   # MariaDB and Redis. The passwords below belong to throwaway service containers of this job and protect nothing.
   integration:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04  # pinned: the bench needs a stable system, not whatever `latest` is this month
     timeout-minutes: 40
     services:
       mariadb:
@@ -60,7 +60,7 @@ jobs:
       - name: System packages
         env:
           DEBIAN_FRONTEND: noninteractive
-        run: sudo apt-get install -y --no-install-recommends libcups2-dev
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcups2-dev
       - name: MariaDB settings Frappe needs
         run: |
           mysql --ssl-mode=DISABLED --host 127.0.0.1 -uroot -pci-throwaway -e "SET GLOBAL character_set_server = 'utf8mb4'; SET GLOBAL collation_server = 'utf8mb4_unicode_ci';"
