@@ -16,7 +16,13 @@ ORDER = doctype(
 		field("grand_total", "Currency"),
 		field("notes", "Text"),
 	],
-	child_passwords={"Sales Order Item": ["child_pw"]},
+	child_fields={
+		"Sales Order Item": [
+			{"fieldname": "item_code", "fieldtype": "Link"},
+			{"fieldname": "qty", "fieldtype": "Int"},
+			{"fieldname": "child_pw", "fieldtype": "Password"},
+		]
+	},
 )
 ROWS = [
 	{
@@ -43,7 +49,7 @@ def backend(**extra):
 				"customer": "C",
 				"secret_note": "*****",
 				"__onload": {"x": 1},
-				"items": [{"item_code": "A", "__x": 1, "notes": "y" * 20_000}],
+				"items": [{"item_code": "y" * 20_000, "__x": 1, "child_conf": None}],
 				"notes": "z" * 20_000,
 			}
 		},
@@ -231,12 +237,12 @@ def test_a_document_comes_without_secrets_internal_keys_or_long_texts():
 	assert len(document["notes"]) <= tools.MAX_STRING_VALUE + 20 and document["notes"].endswith("[truncated]")
 	assert (
 		"__x" not in document["items"][0]
-		and len(document["items"][0]["notes"]) <= tools.MAX_STRING_VALUE + 20
+		and len(document["items"][0]["item_code"]) <= tools.MAX_STRING_VALUE + 20
 	)
 
 
 def test_a_huge_document_is_refused_not_returned():
-	rows = [{"item": "x" * 9000, "qty": i} for i in range(40)]
+	rows = [{"item_code": "x" * 9000, "qty": i} for i in range(40)]
 	b = FakeBackend([ORDER], docs={("Sales Order", "BIG"): {"name": "BIG", "items": rows}})
 	failed, message, _ = run("get_document", {"doctype": "Sales Order", "name": "BIG"}, b)
 	assert failed and "too large" in message
@@ -258,13 +264,13 @@ def test_nested_values_are_cleaned_too():
 		docs={
 			("Sales Order", "N"): {
 				"name": "N",
-				"items": [{"secret_note": "x", "__y": 1, "ok": "v"}],
+				"items": [{"secret_note": "x", "__y": 1, "item_code": "v"}],
 				"notes": "b" * 20_000,
 			}
 		},
 	)
 	data = run("get_document", {"doctype": "Sales Order", "name": "N"}, b)[1]["document"]
-	assert data["items"] == [{"ok": "v"}] and data["notes"].endswith("[truncated]")
+	assert data["items"] == [{"item_code": "v"}] and data["notes"].endswith("[truncated]")
 
 
 def test_a_password_field_of_a_child_table_is_not_returned_whatever_its_name():
@@ -279,12 +285,31 @@ def test_a_password_field_of_a_child_table_is_not_returned_whatever_its_name():
 	assert document["notes"] == "kept"  # only the child type's own Password fields go
 
 
-def test_a_table_of_an_unknown_child_type_still_loses_top_level_password_names():
-	b = FakeBackend(
-		[ORDER], docs={("Sales Order", "C"): {"name": "C", "items": [{"secret_note": "x", "ok": 1}]}}
+def test_a_table_of_an_unknown_child_type_returns_no_fields_at_all():
+	other = doctype("Other", [field("rows", "Table", options="Unlisted Item")])
+	row = {"name": "r1", "idx": 1, "secret": "x", "ok": 1}
+	b = FakeBackend([other], docs={("Other", "C"): {"name": "C", "rows": [row]}})
+	document = run("get_document", {"doctype": "Other", "name": "C"}, b)[1]["document"]
+	assert document["rows"] == [{"name": "r1", "idx": 1}]  # fail closed: only the bookkeeping keys
+
+
+def test_a_child_field_the_user_may_not_read_is_not_named_even_as_null_and_a_table_multiselect_is_kept():
+	rows = [{"item_code": "A", "qty": 1, "child_conf": None, "ro": "x", "__y": 1, "parent": "C"}]
+	multi = doctype(
+		"Multi",
+		[field("tags", "Table MultiSelect", options="Tag Link")],
+		child_fields={"Tag Link": [{"fieldname": "tag", "fieldtype": "Link"}]},
 	)
+	docs = {
+		("Sales Order", "C"): {"name": "C", "items": rows},
+		("Multi", "M"): {"name": "M", "tags": [{"tag": "t", "x": 1}]},
+	}
+	b = FakeBackend([ORDER, multi], docs=docs)
 	document = run("get_document", {"doctype": "Sales Order", "name": "C"}, b)[1]["document"]
-	assert document["items"] == [{"ok": 1}]
+	assert document["items"] == [{"item_code": "A", "qty": 1, "parent": "C"}]
+	assert "child_conf" not in document["items"][0]
+	tags = run("get_document", {"doctype": "Multi", "name": "M"}, b)[1]["document"]
+	assert tags["tags"] == [{"tag": "t"}]
 
 
 def test_the_first_row_is_always_returned_even_when_alone_it_is_too_big_and_the_next_start_is_given():
@@ -333,3 +358,11 @@ def test_a_field_the_user_may_not_read_is_not_named_even_as_null():
 	b = FakeBackend([ORDER], docs={("Sales Order", "C"): doc})
 	document = run("get_document", {"doctype": "Sales Order", "name": "C"}, b)[1]["document"]
 	assert document == {"name": "C", "customer": "X", "docstatus": 0, "idx": 0, "doctype": "Sales Order"}
+
+
+def test_a_non_ascii_result_goes_out_as_utf8_and_is_counted_that_way():
+	from foss_agent_access.reply import json_reply
+
+	reply = json_reply({"note": "Привіт, світе"})
+	assert "Привіт" in reply.body and "\\u" not in reply.body
+	assert len(reply.body.encode()) == len('{"note":"Привіт, світе"}'.encode())

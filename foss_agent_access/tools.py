@@ -190,31 +190,22 @@ def _value(value):
 	return value
 
 
-def _row(row, hidden, children=None):
-	"""A row without secrets or internal keys and with long texts cut. `children` maps a table field to the Password
-	fields of its child type, which have their own names."""
-	children = children or {}
-	clean = {}
-	for key, value in row.items():
-		if key.startswith("__") or key in hidden:
-			continue
-		if isinstance(value, list):
-			secret = hidden | set(children.get(key, ()))
-			value = [_row(child, secret) if isinstance(child, dict) else _value(child) for child in value]
-		elif isinstance(value, dict):
-			value = _row(value, hidden)
-		clean[key] = _value(value)
-	return clean
-
-
-def _child_secrets(info):
-	"""Table field name -> the Password fields of its child type."""
-	passwords = info.get("child_passwords") or {}
+def _row(row, hidden):
+	"""A flat row without secrets or internal keys and with long texts cut."""
 	return {
-		f["fieldname"]: passwords.get(f.get("options"), ())
-		for f in info["fields"]
-		if f["fieldtype"] == "Table"
+		key: _value(value) for key, value in row.items() if not key.startswith("__") and key not in hidden
 	}
+
+
+CHILD_STANDARD = ("name", "idx", "docstatus", "doctype", "parent", "parenttype", "parentfield")
+TABLE_TYPES = ("Table", "Table MultiSelect")
+
+
+def _child_row(row, fields):
+	"""A child row with only the fields of its type that this user may read, as the backend reports them."""
+	allowed = {f["fieldname"] for f in fields if f["fieldtype"] not in policy.HIDDEN_FIELDTYPES}
+	allowed.update(CHILD_STANDARD)
+	return {key: _value(value) for key, value in row.items() if key in allowed and not key.startswith("__")}
 
 
 def _hidden(info):
@@ -313,13 +304,19 @@ def get_document(backend, args):
 	name = _text(args, "name", True, 140)
 	raw = backend.get_doc(info["name"], name)
 	# Frappe blanks the fields of a higher permission level instead of removing them: keep only the fields this user
-	# may read (and the tables), so that an unreadable field is not even named.
-	readable = (
-		_selectable(info)
-		| {f["fieldname"] for f in info["fields"] if f["fieldtype"] == "Table"}
-		| {"doctype", "idx"}
-	)
-	document = _row({k: v for k, v in raw.items() if k in readable}, _hidden(info), _child_secrets(info))
+	# may read (the parent's and each child type's own), so that an unreadable field is not even named.
+	readable = _selectable(info) | {"doctype", "idx"}
+	tables = {f["fieldname"]: f.get("options") for f in info["fields"] if f["fieldtype"] in TABLE_TYPES}
+	child_fields = info.get("child_fields") or {}
+	document = {}
+	for key, value in raw.items():
+		if key in tables:
+			rows = value if isinstance(value, list) else []
+			document[key] = [
+				_child_row(r, child_fields.get(tables[key], ())) for r in rows if isinstance(r, dict)
+			]
+		elif key in readable and not isinstance(value, (dict, list)):
+			document[key] = _value(value)
 	if _size(document) > MAX_RESULT_BYTES:
 		raise ToolError("The document is too large to return")
 	return {"doctype": info["name"], "document": document, "note": UNTRUSTED}
