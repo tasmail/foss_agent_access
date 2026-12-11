@@ -12,8 +12,8 @@ A3, below) serves read tools and a draft tool; the consent and "Connected assist
 and the request limits.
 
 The plan, the decisions and the work packages are in `docs/mcp/plan.md` of the infrastructure repository `tasmail/erpnext-infra`.
-Built here: work packages A1, A2, A3 and A5. The policy table and drafts (A4), the log and limits (A6) and everything outside
-this repository are not part of this branch.
+Built here: work packages A1, A2, A3, A5 and A4. The log and limits (A6) and everything outside this repository are not part
+of this branch.
 
 ## MCP endpoint and read tools (work package A3)
 
@@ -47,6 +47,19 @@ and child-row bookkeeping are ignored; only writable fields are accepted. Types 
 (ToDo, Communication, Comment) and types with an enabled notification, webhook, assignment rule, server script or workflow are
 refused at every call. Effects of other apps' document events cannot be detected: say "drafts can trigger the rules your site
 already has for new documents", not "never sends mail". No tool posts, cancels, changes or deletes a document.
+
+What a draft may set: only the fields of the type, and of each child type, that the user may write (not read-only, not of a
+higher permission level than the user's, never a Password, an Attach or a layout field); any other key, also an attribute
+name such as `flags`, is refused. Every Link and Dynamic Link value of the parent and of the child rows must be a document
+the user may read (a missing one and an unreadable one give the same answer), because Frappe's own link check asks nothing about
+rights and `fetch_from` would copy fields the user cannot read. Every failure of the insert gives one fixed answer and no Error
+Log row; Frappe's own texts, which can name hidden fields, are never passed on. The draft carries an Info comment that names the
+assistant and the user, so that a person can tell it was prepared by an assistant. The draft tool is listed only when a draft
+rule applies to one of the user's roles. Rules of several roles combine as a union (the most permissive wins); the roles
+`All` and `Guest`, which every user holds, are refused in the settings. When a draft rule is saved the type is checked for
+notifications (also "days before/after"), webhooks, assignment rules, server scripts, workflows, energy point rules and
+milestone trackers, and refused if one would act; the same check runs at every call. What other apps do in their own document
+events cannot be detected.
 
 ## The user's pages (work package A5)
 
@@ -87,15 +100,17 @@ Frappe itself with its own page.
 
 ## QA pass required before any deploy
 
-CI has no bench. The files that import Frappe (`api.py`, `mcp.py`, the DocType controllers, the hooks wiring) are not run by
-CI, and `store.py` is tested only against a recorder of the database, so the following must be checked on a site first:
+The bench job of CI covers the permission-aware backend, the store (including the concurrency guards, the switch-off revoke, the
+DocType import and the draft rules). It calls the Python functions directly: it does not send HTTP requests. So these must be
+checked on a site first (`docs/qa-test.md` has the steps):
 
-- two concurrent redemptions of one code: one succeeds, the other gets `invalid_grant`, and the grant is revoked;
-- two concurrent refreshes with the same token: the same outcome;
-- a consent POST with a cookie session and no CSRF token answers 403; with an `Authorization` header it answers 403;
-- `frappe.db._cursor.rowcount` after an `UPDATE` is the number of changed rows on the database in use;
-- the DocType JSON imports on `migrate`, and `Prompt` naming accepts a preset name;
-- the user's IP restriction applies to a token login (`restrict_ip`).
+- the HTTP layer: the consent POST with a cookie session and no CSRF token, with an `Authorization` header, and with a stale
+  token; the confinement of the token on every route; the response headers and CORS;
+- the website pages in the site shell, in both languages and at phone width;
+- the user's IP restriction on a token login (`restrict_ip`);
+- a real assistant end to end;
+- the draft checks of A4 through HTTP: a draft as a user without create rights, mass assignment in a parent and in child
+  rows, a link to a document the user cannot read, a type with a notification, losing the connect role.
 
 Notes: the switch-off revoke runs when the settings form is saved (`doc.save`); `frappe.db.set_single_value` on `enabled` bypasses
 it. The unit tests run on Python 3.10 and 3.11; a Frappe 15.130 bench itself needs Python 3.11, so this repository does not
