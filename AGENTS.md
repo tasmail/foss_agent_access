@@ -6,8 +6,9 @@ Rules for AI coding agents and humans working in this repository. The plan of th
 ## Scope and status
 
 The app will make a Frappe v15 site a remote MCP server with its own OAuth authorization, so that users connect their own AI
-assistants to their own account. Built: the skeleton only (work package A1). Not built: OAuth, token confinement, the MCP endpoint,
-the tools, the policy, the consent page, the log. Nothing is installed on a site. Do not add a feature, a DocType or an endpoint
+assistants to their own account. Built: the skeleton (work package A1) and the first half of OAuth (A2a: settings switch, tables, client registry, metadata
+routes, CORS). Not built: the authorization, consent and token endpoints, token confinement, the MCP endpoint, the tools, the
+policy, the consent page, the log. Nothing is installed on a site. Do not add a feature, a DocType or an endpoint
 that the plan does not assign to the work package being done; scope changes need the owner's word and a plan change.
 
 ## How work is done
@@ -48,5 +49,8 @@ Plan approval never authorises a side effect, a merge or a deploy. Nothing is pu
   A Frappe upgrade is guarded by the version-pin test (`tests/test_skeleton.py`).
 - **Tabs**, line length 110 (`ruff format`).
 - Commit messages: one imperative English sentence without a prefix ("Add ...", "Fix ..."), one logical change per commit.
-- Unit tests run without a bench; integration tests (later work packages) need a site and Redis.
+- Unit tests run without a bench. Logic lives in modules that do not import Frappe at module level and take the database as a
+  `store` argument (`tests/fakes.py` is the in-memory stand-in). The few files that must import Frappe (`api.py`, `mcp.py`,
+  `store.py`, the DocType controllers) stay thin wrappers, are omitted from the coverage gate in `pyproject.toml`, and are
+  exercised on a site. A decision goes into the tested modules, never into a wrapper.
 - Format and lint locally before a push; CI runs `ruff check`, `ruff format --check` and `pytest --cov` (gate 90 percent) on the exact head.

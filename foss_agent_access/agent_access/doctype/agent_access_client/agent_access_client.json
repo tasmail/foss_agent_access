@@ -1,0 +1,56 @@
+{
+ "actions": [],
+ "creation": "2026-12-11 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "display_name",
+  "redirect_uris",
+  "loopback"
+ ],
+ "fields": [
+  {
+   "fieldname": "display_name",
+   "fieldtype": "Data",
+   "label": "Name",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "Shown to the user on the consent page. Must differ from the names of the known assistants."
+  },
+  {
+   "fieldname": "redirect_uris",
+   "fieldtype": "Table",
+   "label": "Redirect URIs",
+   "options": "Agent Access Redirect URI",
+   "reqd": 1,
+   "description": "Exact addresses the assistant returns to. https only; http only for a local callback with Loopback ticked. Changing them revokes the grants of this client."
+  },
+  {
+   "fieldname": "loopback",
+   "fieldtype": "Check",
+   "label": "Loopback",
+   "default": "0",
+   "description": "Tick only when the assistant uses a local callback such as http://127.0.0.1/callback: the port may then differ."
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-11 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Agent Access",
+ "name": "Agent Access Client",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "delete": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "title_field": "display_name"
+}

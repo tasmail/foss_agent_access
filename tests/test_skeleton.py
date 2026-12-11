@@ -7,6 +7,8 @@ try:
 except ModuleNotFoundError:  # Python 3.10
 	import tomli as tomllib
 
+# Hooks switched on so far: the well-known redirects and CORS (A2a). The authenticator comes with A2b.
+ACTIVE_HOOKS = {"website_redirects", "after_request"}
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "foss_agent_access"
@@ -26,12 +28,12 @@ def test_the_package_imports_and_has_a_version():
 	assert re.fullmatch(r"\d+\.\d+\.\d+", package.__version__)
 
 
-def test_hooks_name_the_app_and_activate_nothing():
+def test_hooks_name_the_app_and_activate_only_the_expected_hooks():
 	hooks = importlib.import_module("foss_agent_access.hooks")
 	assert hooks.app_name == "foss_agent_access"
 	assert hooks.app_license == "mit"
 	assert hooks.required_apps == ["frappe"]
-	assert {name for name in vars(hooks) if not name.startswith("_")} == METADATA_HOOKS
+	assert {name for name in vars(hooks) if not name.startswith("_")} == METADATA_HOOKS | ACTIVE_HOOKS
 
 
 def test_no_assistant_is_known_yet():

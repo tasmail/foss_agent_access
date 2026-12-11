@@ -1,0 +1,42 @@
+{
+ "actions": [],
+ "creation": "2026-12-11 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "enabled",
+  "public_address"
+ ],
+ "fields": [
+  {
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Enabled",
+   "default": "0",
+   "description": "While off, nothing is exposed: the metadata, authorization, token and MCP routes answer 403. Switching off revokes every grant."
+  },
+  {
+   "fieldname": "public_address",
+   "fieldtype": "Data",
+   "label": "Public address",
+   "description": "The https address of this site that assistants use, for example https://erp.example.com. It is the issuer and the base of the MCP URL."
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-11 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Agent Access",
+ "name": "Agent Access Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "issingle": 1
+}

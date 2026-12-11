@@ -7,5 +7,20 @@ app_license = "mit"
 
 required_apps = ["frappe"]
 
-# No hook is active yet: the skeleton changes nothing on a site. The authenticator and the request hooks
-# (`auth_hooks`, `before_request`) come with the OAuth work package (A2 of the plan).
+# The metadata documents are served by whitelisted methods; these redirects put them at the well-known paths of RFC 9728
+# (with the optional path suffix) and RFC 8414. The status is explicit because Frappe defaults to a cached 301.
+website_redirects = [
+	{
+		"source": r"/\.well-known/oauth-protected-resource(/.*)?",
+		"target": "/api/method/foss_agent_access.api.protected_resource_metadata",
+		"redirect_http_status": 307,
+	},
+	{
+		"source": r"/\.well-known/oauth-authorization-server",
+		"target": "/api/method/foss_agent_access.api.authorization_server_metadata",
+		"redirect_http_status": 307,
+	},
+]
+
+# CORS headers for registered browser origins, on this app's routes only.
+after_request = ["foss_agent_access.cors.add_headers"]
