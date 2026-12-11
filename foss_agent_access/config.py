@@ -28,8 +28,18 @@ REVOKE_PATH = API_PREFIX + REVOKE_METHOD
 WELL_KNOWN_PRM = "/.well-known/oauth-protected-resource"
 WELL_KNOWN_ASM = "/.well-known/oauth-authorization-server"
 
-# The routes a browser-based assistant may call (see `cors.py`): metadata, token, revoke and the MCP endpoint.
-CORS_PATHS = (PRM_PATH, ASM_PATH, TOKEN_PATH, REVOKE_PATH, MCP_PATH)
+# The routes a browser-based assistant may call (see `cors.py`): the metadata (also at the well-known paths, which the MCP
+# path may follow, RFC 9728), the token and revoke routes and the MCP endpoint. Exactly these, nothing else.
+CORS_PATHS = (
+	PRM_PATH,
+	ASM_PATH,
+	TOKEN_PATH,
+	REVOKE_PATH,
+	MCP_PATH,
+	WELL_KNOWN_PRM,
+	WELL_KNOWN_PRM + MCP_PATH,
+	WELL_KNOWN_ASM,
+)
 
 SCOPES = ("agent.read", "agent.draft")
 DEFAULT_SCOPE = "agent.read"

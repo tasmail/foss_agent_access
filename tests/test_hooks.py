@@ -5,6 +5,8 @@ from pathlib import Path
 
 import pytest
 
+from foss_agent_access import config
+
 PACKAGE = Path(__file__).resolve().parent.parent / "foss_agent_access"
 hooks = importlib.import_module("foss_agent_access.hooks")
 
@@ -22,10 +24,7 @@ def frappe_redirect(path):
 	("path", "target"),
 	[
 		("/.well-known/oauth-protected-resource", "protected_resource_metadata"),
-		(
-			"/.well-known/oauth-protected-resource/api/method/foss_agent_access.mcp.handle",
-			"protected_resource_metadata",
-		),
+		("/.well-known/oauth-protected-resource" + config.MCP_PATH, "protected_resource_metadata"),
 		("/.well-known/oauth-authorization-server", "authorization_server_metadata"),
 	],
 )
@@ -39,6 +38,10 @@ def test_the_well_known_paths_redirect_to_the_metadata_methods(path, target):
 	"path",
 	[
 		"/.well-known/oauth-authorization-server/extra",
+		"/.well-known/oauth-protected-resource/anything",
+		"/.well-known/oauth-protected-resource" + config.MCP_PATH + "/x",
+		"/.well-known/oauth-protected-resource" + config.MCP_PATH + "x",
+		"/.well-known/oauth-protected-resource/api/method/foss_agent_accessXmcp.handle",
 		"/.well-known/oauth-protected-resourceX",
 		"/xwell-known/oauth-protected-resource",
 		"/.well-known/openid-configuration",

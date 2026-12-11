@@ -28,6 +28,7 @@ def test_authorization_server_metadata_advertises_only_what_is_implemented():
 	assert doc["client_id_metadata_document_supported"] is True
 	assert doc["authorization_response_iss_parameter_supported"] is True
 	assert doc["scopes_supported"] == ["agent.read", "agent.draft"]
+	assert doc["revocation_endpoint_auth_methods_supported"] == ["none"]
 	for url in ("authorization_endpoint", "token_endpoint", "revocation_endpoint"):
 		assert doc[url].startswith(BASE + "/api/method/foss_agent_access.api.")
 
@@ -72,6 +73,12 @@ def test_public_address_is_normalised(value, expected):
 		"https://user@erp.example.com",
 		"https://erp.example.com:99999",
 		"https://[::1",
+		"https://erp.example.com:443",
+		"https://erp.example.com:0",
+		"https://erp.example.com.",
+		"https://erp.example.com.:8443",
+		"https://\u00e9rp.example.com",
+		"https://erp.example.com:abc",
 		"https:///x",
 	],
 )
@@ -116,3 +123,18 @@ def test_the_401_challenge_points_at_the_resource_metadata():
 	assert reply.headers["WWW-Authenticate"].startswith("Bearer resource_metadata=")
 	assert reply.headers["Cache-Control"] == "no-store" and reply.headers["Pragma"] == "no-cache"
 	assert json.loads(metadata.unauthorized(BASE, True).body)["error"] == "invalid_token"
+
+
+def test_a_non_default_port_is_kept_and_the_switch_off_is_detected():
+	assert metadata.normalize_public_address("https://erp.example.com:444") == "https://erp.example.com:444"
+	assert (
+		metadata.switched_off(1, 0)
+		and metadata.switched_off(True, False)
+		and metadata.switched_off("1", None)
+	)
+	assert (
+		not metadata.switched_off(0, 0)
+		and not metadata.switched_off(None, 0)
+		and not metadata.switched_off(1, 1)
+	)
+	assert not metadata.switched_off(0, 1)

@@ -69,3 +69,11 @@ def test_the_client_has_one_row_per_redirect_uri_and_a_loopback_flag():
 	assert fields["redirect_uris"]["options"] == "Agent Access Redirect URI"
 	assert fields["loopback"]["default"] == "0"
 	assert load("agent_access_redirect_uri")["istable"] == 1
+
+
+def test_the_settings_cannot_be_created_or_deleted_by_hand_and_the_client_name_is_unique():
+	for permission in load("agent_access_settings")["permissions"]:
+		assert not (set(permission) & {"create", "delete", "share", "import", "export"})
+	fields = {f["fieldname"]: f for f in load("agent_access_client")["fields"]}
+	assert fields["display_name"]["unique"] == 1 and fields["display_name"]["reqd"] == 1
+	assert fields["redirect_uris"]["reqd"] == 1

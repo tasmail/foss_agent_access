@@ -50,6 +50,10 @@ CI, and `store.py` is tested only against a recorder of the database, so the fol
 - the DocType JSON imports on `migrate`, and `Prompt` naming accepts a preset name;
 - the user's IP restriction applies to a token login (`restrict_ip`).
 
+Notes: the switch-off revoke runs when the settings form is saved (`doc.save`); `frappe.db.set_single_value` on `enabled` bypasses
+it. The unit tests run on Python 3.10 and 3.11; a Frappe 15.130 bench itself needs Python 3.11, so this repository does not
+claim 3.10 for the whole app. CORS is allowed only from the https origins of the registered redirect addresses.
+
 ## Licence and attribution
 
 MIT, see `LICENSE`. No code is copied from other projects so far; if any is, its source and licence are named here.
