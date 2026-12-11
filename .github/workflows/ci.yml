@@ -58,10 +58,12 @@ jobs:
         with:
           node-version: 20
       - name: System packages
-        run: sudo apt-get update && sudo apt-get install -y libcups2-dev mariadb-client
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: sudo apt-get install -y --no-install-recommends libcups2-dev
       - name: MariaDB settings Frappe needs
         run: |
-          mariadb --skip-ssl --host 127.0.0.1 -uroot -pci-throwaway -e "SET GLOBAL character_set_server = 'utf8mb4'; SET GLOBAL collation_server = 'utf8mb4_unicode_ci';"
+          mysql --ssl-mode=DISABLED --host 127.0.0.1 -uroot -pci-throwaway -e "SET GLOBAL character_set_server = 'utf8mb4'; SET GLOBAL collation_server = 'utf8mb4_unicode_ci';"
       - name: Bench, site and app
         run: |
           pip install frappe-bench
