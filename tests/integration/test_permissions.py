@@ -76,3 +76,12 @@ def test_the_documents_of_other_types_follow_their_own_rules():
 	assert not failed and sorted(r["name"] for r in data["rows"]) == [
 		"C1"
 	]  # the user permission applies to the customer list too
+
+
+def test_a_permlevel_field_of_a_child_row_is_for_the_roles_that_may_read_it():
+	"""Frappe blanks it for a user without the permission level: the value must not come back, and a manager still sees it."""
+	name = first_order("bob", 101)
+	bob = run_tool("bob", "get_document", {"doctype": "Faa Order", "name": name})[1]["document"]
+	assert "child-for-managers" not in str(bob) and bob["items"][0].get("child_conf") is None
+	mia = run_tool("mia", "get_document", {"doctype": "Faa Order", "name": name})[1]["document"]
+	assert mia["items"][0]["child_conf"] == "child-for-managers"
