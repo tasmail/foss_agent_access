@@ -6,7 +6,7 @@
   with `insufficient_scope`, the call-time check for types with external effects.
 
 - Pages (A5): the consent page and "Connected assistants" as website pages in Ukrainian and English, a Disconnect route,
-  security headers for the pages, revoke of every grant on uninstall.
+  security headers for the pages, a portal menu link, revoke of every grant on uninstall.
 
 - MCP (A3): the MCP endpoint (JSON-RPC over Streamable HTTP, revisions 2025-11-25 and 2026-07-28) replaces the stub, with
   the read tools `search_doctypes`, `get_doctype_schema`, `list_documents`, `get_document`, `count_documents`, the denylist and

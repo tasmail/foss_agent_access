@@ -14,6 +14,7 @@ without Frappe. Rules that every function keeps:
 
 import time
 from dataclasses import dataclass
+from urllib.parse import urlencode
 
 from foss_agent_access import config, tokens
 from foss_agent_access.clients import Client, find_client, redirect_allowed
@@ -338,6 +339,18 @@ def revoke(form, store):
 		):
 			store.revoke_grant(ident)
 	return json_reply({}, no_store=True)
+
+
+def friendly_consent_reply(reply, form):
+	"""A browser POST that fails (expired, repeated, switched off) goes back to the consent page, which says so in words;
+	an approval or denial (a redirect) is passed on untouched."""
+	if reply.status not in (400, 403):
+		return reply
+	flat = _flatten(form) or {}
+	request_id = flat.get("request_id", "")
+	if not 0 < len(request_id) <= MAX_REQUEST_ID:
+		return redirect(config.CONSENT_PAGE)
+	return redirect(f"{config.CONSENT_PAGE}?{urlencode({'request_id': request_id})}")
 
 
 def disconnect(form, user, store):

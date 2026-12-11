@@ -189,6 +189,9 @@ class FrappeStore:
 			tuple((role, doctype, bool(read), bool(draft)) for role, doctype, read, draft in rows),
 		)
 
+	def full_name(self, user):
+		return frappe.utils.get_fullname(user)
+
 	def user_allowed(self, user):
 		"""The user is enabled and has a role the administrator lets connect assistants."""
 		if not frappe.db.get_value("User", user, "enabled"):

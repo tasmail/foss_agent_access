@@ -22,12 +22,20 @@ def scope_words(translate):
 	}
 
 
-def client_origin(client, translate):
-	"""Who vouches for the assistant: the app's own list or the administrator who added it."""
+def permission_lines(scope, words):
+	"""The permissions of a grant in plain words. A draft permission includes reading, so both are shown."""
+	scopes = set((scope or "").split(" "))
+	if "agent.draft" in scopes:
+		scopes.add("agent.read")
+	return [words[name] for name in ("agent.read", "agent.draft") if name in scopes]
+
+
+def client_origin(client, store, translate):
+	"""Who vouches for the assistant: the app's own list or the administrator who added it, by name."""
 	if client.pinned:
 		return translate("known assistant")
 	if client.added_by:
-		return translate("added by {0}").format(client.added_by)
+		return translate("added by {0}").format(store.full_name(client.added_by))
 	return translate("added by an administrator")
 
 
@@ -57,7 +65,7 @@ def consent_data(request_id, user, store, translate):
 			"permissions": translate("It will be able to"),
 		},
 		"assistant": client.name,
-		"origin": client_origin(client, translate),
+		"origin": client_origin(client, store, translate),
 		"user": user,
 		"returns_to": redirect.netloc,
 		"local_warning": (
@@ -65,7 +73,7 @@ def consent_data(request_id, user, store, translate):
 			if redirect.hostname in LOCAL_HOSTS
 			else ""
 		),
-		"permissions": [words[scope] for scope in pending["scope"].split(" ") if scope in words],
+		"permissions": permission_lines(pending["scope"], words),
 		"notice": translate(
 			"It never has more rights than you. What the assistant reads is sent to the company that runs it."
 		),
@@ -78,11 +86,19 @@ def _when(epoch):
 	return time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(epoch))
 
 
-def connections_data(user, store, translate):
-	"""What "Connected assistants" shows: the live grants of this user."""
+def alive(grant, now):
+	"""A grant that can still be refreshed: not past its 30 days and not idle for 7 days (a dead one is not shown)."""
+	return grant["refresh_expires"] > now and now - grant["last_used"] <= config.REFRESH_IDLE
+
+
+def connections_data(user, store, translate, now=None, when=_when):
+	"""What "Connected assistants" shows: the live grants of this user. `when` formats a time (epoch seconds)."""
+	now = time.time() if now is None else now
 	words = scope_words(translate)
 	rows = []
 	for grant in store.grants_of(user):
+		if not alive(grant, now):
+			continue
 		client = find_client(grant["client_id"], store)
 		rows.append(
 			{
@@ -90,9 +106,9 @@ def connections_data(user, store, translate):
 				"assistant": client.name
 				if client
 				else translate("An assistant that is no longer registered"),
-				"permissions": [words[s] for s in (grant["scope"] or "").split(" ") if s in words],
-				"connected": _when(grant["refresh_expires"] - config.REFRESH_TTL),
-				"refreshed": _when(grant["last_used"]),
+				"permissions": permission_lines(grant["scope"], words),
+				"connected": when(grant["refresh_expires"] - config.REFRESH_TTL),
+				"refreshed": when(grant["last_used"]),
 			}
 		)
 	return {
@@ -121,8 +137,14 @@ PAGE_HEADERS = {
 }
 
 
+def page_path(path):
+	"""The path a website page is served for: Frappe also answers `/page/`, `/page.html` and the same with a query."""
+	path = (path or "").rstrip("/")
+	return path.removesuffix(".html")
+
+
 def add_headers(response, request):
 	"""`after_request` hook."""
-	if response is not None and request.path in (config.CONSENT_PAGE, config.CONNECTIONS_PAGE):
+	if response is not None and page_path(request.path) in (config.CONSENT_PAGE, config.CONNECTIONS_PAGE):
 		for name, value in PAGE_HEADERS.items():
 			response.headers[name] = value
