@@ -6,9 +6,8 @@ import frappe
 import pytest
 
 from foss_agent_access import audit, mcp_protocol
-from foss_agent_access.frappe_backend import FrappeBackend
 from foss_agent_access.store import FrappeStore
-from tests.integration.helpers import PUBLIC, email, enable_module
+from tests.integration.helpers import email, enable_module, mcp_context
 
 
 def test_a_counter_in_the_cache_adds_subtracts_and_expires():
@@ -61,11 +60,12 @@ def test_a_user_who_has_log_rows_can_be_deleted():
 def test_a_bad_retention_is_refused_when_the_settings_are_saved():
 	enable_module()
 	frappe.set_user("Administrator")
-	settings = frappe.get_doc("Agent Access Settings")
 	for bad in (0, -5, 7000):
+		settings = frappe.get_doc("Agent Access Settings")
 		settings.log_retention_days = bad
 		with pytest.raises(frappe.ValidationError):
 			settings.save()
+	settings = frappe.get_doc("Agent Access Settings")
 	settings.log_retention_days = 30
 	settings.save()
 
@@ -90,18 +90,9 @@ def test_a_tool_call_through_the_protocol_writes_one_log_row_with_no_arguments()
 			},
 		}
 	).encode()
-	context = mcp_protocol.McpContext(
-		PUBLIC,
-		{"user": email("bob"), "scope": "agent.read", "client_id": "aac_x", "name": "g1"},
-		FrappeBackend(),
-		lambda: set(),
-		store.get_policy,
-		lambda: frozenset(frappe.get_roles()),
-		store,
-		audit.safe_writer(store.add_log, store, lambda: None),
-		"203.0.113.9",
-		"Integration Assistant",
-	)
+	context = mcp_context("bob", store, "agent.read")
+	context.log = audit.safe_writer(store.add_log, store, lambda: None)
+	context.ip = "203.0.113.9"
 	reply = mcp_protocol.serve(
 		mcp_protocol.McpRequest("POST", {"Accept": "*/*"}, body, "application/json"), context
 	)
