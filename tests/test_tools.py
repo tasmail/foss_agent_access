@@ -642,3 +642,14 @@ def test_the_request_key_is_accepted_and_no_other_extra_argument():
 	assert not failed
 	failed, message, _ = draft({**GOOD, "other": 1})
 	assert failed and "Unknown argument" in message
+
+
+def test_a_lone_surrogate_is_escaped_instead_of_breaking_the_utf8_encoding():
+	from foss_agent_access.reply import dumps, json_reply
+
+	assert dumps({"a": "Привіт"}) == '{"a":"Привіт"}'  # ordinary text stays readable
+	text = dumps({"id": "\ud800", "ok": "é"})
+	text.encode("utf-8")
+	assert json.loads(text) == {"id": "\ud800", "ok": "é"}
+	json_reply({"id": "\ud800"}).body.encode("utf-8")
+	assert tools._size({"id": "\ud800"}) > 0
