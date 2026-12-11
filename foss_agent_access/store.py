@@ -173,6 +173,9 @@ class FrappeStore:
 			)
 		]
 
+	def full_name(self, user):
+		return frappe.utils.get_fullname(user)
+
 	def user_enabled(self, user):
 		return bool(frappe.db.get_value("User", user, "enabled"))
 

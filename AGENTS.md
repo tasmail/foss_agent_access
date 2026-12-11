@@ -7,7 +7,7 @@ Rules for AI coding agents and humans working in this repository. The plan of th
 
 The app will make a Frappe v15 site a remote MCP server with its own OAuth authorization, so that users connect their own AI
 assistants to their own account. Built: the skeleton (work package A1) and OAuth (A2: settings switch, tables, client registry, metadata routes, CORS,
-authorize, consent, token, revoke, token confinement) the MCP endpoint with the read tools (A3) and the user's pages (A5). Not built: the policy
+authorize, consent, token, revoke, token confinement), the MCP endpoint with the read tools (A3) and the user's pages (A5). Not built: the policy
 table, drafts, the log. Nothing is installed on a site. Do not add a feature, a DocType or an endpoint
 that the plan does not assign to the work package being done; scope changes need the owner's word and a plan change.
 

@@ -12,6 +12,7 @@ class FakeStore:
 		self.admin_clients = {}
 		self.pending, self.codes, self.grants = {}, {}, {}
 		self.disabled_users = set()
+		self.full_names = {}
 		self.before_rotate = None  # a callable run between the read and the swap: a concurrent request
 
 	def get_settings(self):
@@ -92,6 +93,9 @@ class FakeStore:
 
 	def revoke_grant(self, grant_name):
 		self.grants[grant_name]["revoked"] = True
+
+	def full_name(self, user):
+		return self.full_names.get(user, user)
 
 	def user_enabled(self, user):
 		return user not in self.disabled_users

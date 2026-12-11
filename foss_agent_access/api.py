@@ -53,7 +53,9 @@ def consent():
 	):
 		return to_response(forbidden())
 	form = frappe.request.form.to_dict(flat=False)
-	return to_response(oauth.decide(form, frappe.session.user, FrappeStore()))
+	return to_response(
+		oauth.friendly_consent_reply(oauth.decide(form, frappe.session.user, FrappeStore()), form)
+	)
 
 
 @frappe.whitelist(allow_guest=True, xss_safe=True, methods=["POST"])

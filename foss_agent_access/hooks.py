@@ -32,3 +32,6 @@ auth_hooks = ["foss_agent_access.auth.authenticate"]
 
 # Switching the module off revokes every grant (in the settings); removing the app revokes them too.
 before_uninstall = ["foss_agent_access.setup.before_uninstall"]
+
+# A link in the portal menu of the website for every signed-in user.
+portal_menu_items = [{"title": "Connected assistants", "route": "/assistant-connections", "role": ""}]

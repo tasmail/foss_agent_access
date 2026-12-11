@@ -270,3 +270,9 @@ def test_the_grants_of_a_user_are_the_live_ones_only_with_numbers_converted(fake
 	assert grants[0]["last_used"] == 5.0 and grants[0]["refresh_expires"] == 0.0 and grants[0]["name"] == "g1"
 	args, kwargs = frappe.get_all_rows[0]
 	assert args == ("Agent Access Grant",) and kwargs["filters"] == {"user": "a@example.com", "revoked": 0}
+
+
+def test_the_full_name_comes_from_frappe(fake):
+	frappe, store = fake
+	frappe.utils = types.SimpleNamespace(get_fullname=lambda user: "Name of " + user)
+	assert store.full_name("a@example.com") == "Name of a@example.com"

@@ -83,3 +83,9 @@ def test_authorize_hands_a_valid_request_to_the_consent_page_and_never_renders_i
 	source = (PACKAGE / "api.py").read_text()
 	body = source[source.index("def authorize") : source.index("def consent")]
 	assert "config.CONSENT_PAGE" in body and "request_id=" in body and "text/html" not in source
+
+
+def test_the_consent_post_answers_a_browser_with_a_page_not_with_json():
+	source = (PACKAGE / "api.py").read_text()
+	body = source[source.index("def consent") : source.index("def token")]
+	assert "oauth.friendly_consent_reply(" in body and "oauth.decide(" in body
