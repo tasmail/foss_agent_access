@@ -83,6 +83,10 @@ class FrappeStore:
 	def put_pending(self, request_id, data, ttl):
 		frappe.cache.set_value(PENDING_PREFIX + request_id, data, expires_in_sec=ttl)
 
+	def peek_pending(self, request_id):
+		"""Read a consent request without taking it (the consent page shows it; the POST takes it)."""
+		return frappe.cache.get_value(PENDING_PREFIX + request_id, expires=True)
+
 	def pop_pending(self, request_id):
 		"""Take the request out of the cache; of two concurrent calls only the one whose delete removed the key gets it."""
 		key = PENDING_PREFIX + request_id
@@ -152,6 +156,22 @@ class FrappeStore:
 
 	def revoke_grant(self, grant_name):
 		frappe.db.sql(f"update `tab{GRANT}` set revoked = 1 where name = %s", grant_name)
+
+	def grants_of(self, user):
+		return [
+			{
+				**row,
+				"last_used": float(row.last_used or 0),
+				"refresh_expires": float(row.refresh_expires or 0),
+			}
+			for row in frappe.get_all(
+				GRANT,
+				filters={"user": user, "revoked": 0},
+				fields=["name", "client_id", "scope", "last_used", "refresh_expires"],
+				order_by="creation desc",
+				limit_page_length=100,
+			)
+		]
 
 	def user_enabled(self, user):
 		return bool(frappe.db.get_value("User", user, "enabled"))

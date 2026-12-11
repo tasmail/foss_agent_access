@@ -88,6 +88,8 @@ def fake(monkeypatch):
 			frappe.inserted.append(self.values)
 
 	frappe.get_doc = Doc
+	frappe.get_all = lambda *args, **kwargs: frappe.get_all_rows.append((args, kwargs)) or frappe.grant_rows
+	frappe.get_all_rows, frappe.grant_rows = [], []
 	monkeypatch.setitem(sys.modules, "frappe", frappe)
 	monkeypatch.delitem(sys.modules, "foss_agent_access.store", raising=False)
 	module = importlib.import_module("foss_agent_access.store")
@@ -250,3 +252,21 @@ def test_the_grant_of_a_code_and_the_redirect_uris_of_all_clients(fake):
 	)
 	frappe.db.lists = ["https://a.example/cb"]
 	assert store.admin_redirect_uris() == ["https://a.example/cb"]
+
+
+def test_a_pending_request_can_be_looked_at_without_being_taken(fake):
+	_, store = fake
+	store.put_pending("r1", {"user": "a"}, 600)
+	assert store.peek_pending("r1") == {"user": "a"} and store.peek_pending("r1") == {"user": "a"}
+	assert store.pop_pending("r1") == {"user": "a"} and store.peek_pending("r1") is None
+
+
+def test_the_grants_of_a_user_are_the_live_ones_only_with_numbers_converted(fake):
+	frappe, store = fake
+	frappe.grant_rows = [
+		Row(name="g1", client_id="c", scope="agent.read", last_used="5", refresh_expires=None)
+	]
+	grants = store.grants_of("a@example.com")
+	assert grants[0]["last_used"] == 5.0 and grants[0]["refresh_expires"] == 0.0 and grants[0]["name"] == "g1"
+	args, kwargs = frappe.get_all_rows[0]
+	assert args == ("Agent Access Grant",) and kwargs["filters"] == {"user": "a@example.com", "revoked": 0}

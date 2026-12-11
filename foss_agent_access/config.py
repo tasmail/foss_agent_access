@@ -16,6 +16,7 @@ AUTHORIZE_METHOD = f"{APP}.api.authorize"
 CONSENT_METHOD = f"{APP}.api.consent"
 TOKEN_METHOD = f"{APP}.api.token"
 REVOKE_METHOD = f"{APP}.api.revoke"
+DISCONNECT_METHOD = f"{APP}.api.disconnect"
 
 MCP_PATH = API_PREFIX + MCP_METHOD
 PRM_PATH = API_PREFIX + PRM_METHOD
@@ -24,6 +25,11 @@ AUTHORIZE_PATH = API_PREFIX + AUTHORIZE_METHOD
 CONSENT_PATH = API_PREFIX + CONSENT_METHOD
 TOKEN_PATH = API_PREFIX + TOKEN_METHOD
 REVOKE_PATH = API_PREFIX + REVOKE_METHOD
+DISCONNECT_PATH = API_PREFIX + DISCONNECT_METHOD
+
+# The two pages of a user (Frappe website pages in `www/`).
+CONSENT_PAGE = "/assistant-consent"
+CONNECTIONS_PAGE = "/assistant-connections"
 
 WELL_KNOWN_PRM = "/.well-known/oauth-protected-resource"
 WELL_KNOWN_ASM = "/.well-known/oauth-authorization-server"

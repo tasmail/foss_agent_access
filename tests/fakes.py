@@ -39,6 +39,16 @@ class FakeStore:
 	def put_pending(self, request_id, data, ttl):
 		self.pending[request_id] = dict(data)
 
+	def peek_pending(self, request_id):
+		return self.pending.get(request_id)
+
+	def grants_of(self, user):
+		return [
+			{"name": name, **row}
+			for name, row in self.grants.items()
+			if row["user"] == user and not row["revoked"]
+		]
+
 	def pop_pending(self, request_id):
 		return self.pending.pop(request_id, None)
 

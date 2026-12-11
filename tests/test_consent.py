@@ -1,4 +1,4 @@
-from foss_agent_access import clients, consent_page, oauth, tokens
+from foss_agent_access import oauth, tokens
 from tests.flow import (
 	CLIENT_ID,
 	NOW,
@@ -118,40 +118,3 @@ def test_a_redirect_uri_removed_from_the_client_in_the_meantime_is_refused():
 	consent, store, _ = start()
 	store.admin_clients[CLIENT_ID]["redirect_uris"] = ["https://other.example/cb"]
 	assert decide(store, consent.request_id).status == 400 and not store.codes
-
-
-def test_the_consent_page_shows_the_facts_and_escapes_everything():
-	store = make_store()
-	store.add_admin_client(
-		"aac_x", '<script>alert("x")</script>', ["https://assistant.example/callback"], added_by="<b>boss</b>"
-	)
-	consent, _, _ = start(store, client_id="aac_x", user='a"><i>@example.com')
-	reply = consent_page.render(consent, 'tok"><x>')
-	html = reply.body
-	assert reply.status == 200 and reply.content_type == "text/html"
-	assert "<script>" not in html and "<b>boss" not in html and "<i>" not in html and '"><x>' not in html
-	assert "&lt;script&gt;" in html and "added by an administrator" in html and "assistant.example" in html
-	assert 'name="request_id"' in html and consent.request_id in html and 'name="csrf_token"' in html
-	assert 'action="/api/method/foss_agent_access.api.consent"' in html and 'method="post"' in html
-	assert (
-		reply.headers["X-Frame-Options"] == "DENY"
-		and "frame-ancestors 'none'" in reply.headers["Content-Security-Policy"]
-	)
-	assert reply.headers["Cache-Control"] == "no-store" and reply.headers["Referrer-Policy"] == "no-referrer"
-
-
-def test_the_consent_page_names_a_known_assistant_and_warns_about_a_local_callback(monkeypatch):
-	entry = {
-		"name": "Known One",
-		"client_id": "https://known.example/c.json",
-		"redirect_uris": ["http://127.0.0.1/cb"],
-		"loopback": True,
-	}
-	monkeypatch.setattr(clients.known_assistants, "KNOWN_ASSISTANTS", [entry])
-	consent, _, _ = start(client_id=entry["client_id"], redirect_uri="http://127.0.0.1:5000/cb")
-	html = consent_page.render(consent, "t").body
-	assert "Known One" in html and "known assistant" in html and "on your own computer" in html
-	assert "agent.draft" not in html and "read the data you may see" in html
-	consent, _, _ = start(scope="agent.read agent.draft")
-	html = consent_page.render(consent, "t").body
-	assert "prepare drafts" in html and "on your own computer" not in html

@@ -329,6 +329,15 @@ def revoke(form, store):
 	return json_reply({}, no_store=True)
 
 
+def disconnect(form, user, store):
+	"""A user ends one of their own grants (the "Connected assistants" page). A foreign or unknown grant does nothing."""
+	flat = _flatten(form)
+	grant = store.get_grant(flat.get("grant", "")) if flat else None
+	if grant and grant["user"] == user:
+		store.revoke_grant(flat["grant"])
+	return redirect(config.CONNECTIONS_PAGE)
+
+
 def authenticate(presented, store, base, now=None):
 	"""The grant an access token belongs to, or None. None for anything that is not fully valid (fail closed)."""
 	now = time.time() if now is None else now

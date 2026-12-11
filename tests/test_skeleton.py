@@ -7,8 +7,8 @@ try:
 except ModuleNotFoundError:  # Python 3.10
 	import tomli as tomllib
 
-# Hooks switched on so far: the well-known redirects, CORS and the token confinement of the OAuth layer (A2).
-ACTIVE_HOOKS = {"website_redirects", "after_request", "before_request", "auth_hooks"}
+# Hooks switched on so far: the well-known redirects, CORS, the page headers, the token confinement and the uninstall revoke.
+ACTIVE_HOOKS = {"website_redirects", "after_request", "before_request", "auth_hooks", "before_uninstall"}
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "foss_agent_access"

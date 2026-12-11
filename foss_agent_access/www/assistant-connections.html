@@ -1,0 +1,24 @@
+{% extends "templates/web.html" %}
+
+{% block page_content %}
+<div class="container" style="max-width: 48rem">
+	<h1>{{ title | e }}</h1>
+	<p class="text-muted">{{ intro | e }}</p>
+	{% if not rows %}
+	<p>{{ empty | e }}</p>
+	{% endif %}
+	{% for row in rows %}
+	<div class="card mb-3"><div class="card-body">
+		<h5 class="card-title">{{ row.assistant | e }}</h5>
+		<p class="mb-1">{{ labels.permissions | e }}: {{ row.permissions | join(", ") | e }}</p>
+		<p class="mb-1">{{ labels.connected | e }}: {{ row.connected | e }}</p>
+		<p class="mb-2">{{ labels.refreshed | e }}: {{ row.refreshed | e }}</p>
+		<form method="post" action="{{ action | e }}">
+			<input type="hidden" name="csrf_token" value="{{ csrf_token | e }}">
+			<input type="hidden" name="grant" value="{{ row.grant | e }}">
+			<button type="submit" class="btn btn-danger btn-sm">{{ disconnect | e }}</button>
+		</form>
+	</div></div>
+	{% endfor %}
+</div>
+{% endblock %}

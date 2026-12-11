@@ -29,6 +29,7 @@ def test_the_whitelisted_routes_are_exactly_these_with_these_methods_and_guest_r
 		"consent": {"methods": ["POST"]},
 		"token": {"allow_guest": True, "xss_safe": True, "methods": ["POST"]},
 		"revoke": {"allow_guest": True, "xss_safe": True, "methods": ["POST"]},
+		"disconnect": {"methods": ["POST"]},
 	}
 	assert whitelisted("mcp") == {
 		"handle": {"allow_guest": True, "xss_safe": True, "methods": ["GET", "POST"]}
@@ -56,6 +57,13 @@ def test_the_consent_post_never_runs_for_a_bearer_request_and_needs_a_csrf_token
 	)
 
 
+def test_the_disconnect_post_has_the_same_guard_as_the_consent_post():
+	source = (PACKAGE / "api.py").read_text()
+	body = source[source.index("def disconnect") :]
+	assert "oauth.consent_allowed(" in body and 'frappe.get_request_header("Authorization")' in body
+	assert 'frappe.session.data.get("csrf_token")' in body and "frappe.session.user" in body
+
+
 def test_the_token_and_revoke_routes_read_the_body_not_the_query():
 	source = (PACKAGE / "api.py").read_text()
 	for name in ("token", "revoke"):
@@ -69,3 +77,9 @@ def test_nothing_prints_or_logs_and_only_the_tool_backend_writes_an_error_log():
 		assert "print(" not in source and "logger" not in source, path
 		if path.name != "frappe_backend.py":
 			assert "log_error" not in source, path
+
+
+def test_authorize_hands_a_valid_request_to_the_consent_page_and_never_renders_it_itself():
+	source = (PACKAGE / "api.py").read_text()
+	body = source[source.index("def authorize") : source.index("def consent")]
+	assert "config.CONSENT_PAGE" in body and "request_id=" in body and "text/html" not in source
