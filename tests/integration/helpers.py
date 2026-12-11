@@ -70,8 +70,8 @@ def mcp_context(user, store, scope="agent.read agent.draft"):
 		{"user": email(user), "scope": scope, "client_id": "aac_x", "name": "g1"},
 		FrappeBackend(),
 		lambda: set(),
-		store.get_policy,
-		lambda: frozenset(frappe.get_roles()),
+		store.get_policy(),
+		frozenset(frappe.get_roles()),
 		client_name="Integration Assistant",
 		**extra,
 	)
