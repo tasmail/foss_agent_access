@@ -6,9 +6,9 @@ Rules for AI coding agents and humans working in this repository. The plan of th
 ## Scope and status
 
 The app will make a Frappe v15 site a remote MCP server with its own OAuth authorization, so that users connect their own AI
-assistants to their own account. Built: the skeleton (work package A1) and the first half of OAuth (A2a: settings switch, tables, client registry, metadata
-routes, CORS). Not built: the authorization, consent and token endpoints, token confinement, the MCP endpoint, the tools, the
-policy, the consent page, the log. Nothing is installed on a site. Do not add a feature, a DocType or an endpoint
+assistants to their own account. Built: the skeleton (work package A1) and OAuth (A2: settings switch, tables, client registry, metadata routes, CORS,
+authorize, consent, token, revoke, token confinement, a stub at the MCP path). Not built: the MCP protocol and the tools, the
+policy, the designed consent page, the log. Nothing is installed on a site. Do not add a feature, a DocType or an endpoint
 that the plan does not assign to the work package being done; scope changes need the owner's word and a plan change.
 
 ## How work is done
@@ -42,6 +42,8 @@ Plan approval never authorises a side effect, a merge or a deploy. Nothing is pu
 - Customer texts say "AI assistant" («ШІ-помічник»); the technical names (`foss_agent_access`, the DocTypes `Agent Access *`, the
   scopes `agent.read` and `agent.draft`) stay admin-facing.
 - Fail closed: any error in an authentication, confinement or policy check refuses the request.
+- Our tokens are accepted only by `auth.authenticate` on the MCP endpoint path. A new route must never read a token of ours
+  and `tests/test_surface.py` lists the allowed routes: adding one changes that list on purpose.
 
 ## Code conventions
 

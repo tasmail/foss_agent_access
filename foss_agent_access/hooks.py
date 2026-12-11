@@ -24,3 +24,7 @@ website_redirects = [
 
 # CORS headers for registered browser origins, on this app's routes only.
 after_request = ["foss_agent_access.cors.add_headers"]
+
+# Token confinement (plan 6.1): our token is set aside on the MCP path only, and refused everywhere else.
+before_request = ["foss_agent_access.auth.strip_bearer"]
+auth_hooks = ["foss_agent_access.auth.authenticate"]

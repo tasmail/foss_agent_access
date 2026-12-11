@@ -4,10 +4,14 @@ Everything that decides something is in `metadata.py` and the modules it uses, w
 functions are guest-callable on purpose: the assistant has no session. Each answers 403 while the module is off.
 """
 
+from urllib.parse import quote
+
 import frappe
+from frappe.sessions import get_csrf_token
 from werkzeug.wrappers import Response
 
-from foss_agent_access import metadata
+from foss_agent_access import consent_page, metadata, oauth
+from foss_agent_access.reply import forbidden, redirect
 from foss_agent_access.store import FrappeStore
 
 
@@ -23,3 +27,40 @@ def protected_resource_metadata():
 @frappe.whitelist(allow_guest=True, methods=["GET"])
 def authorization_server_metadata():
 	return to_response(metadata.document_reply("server", FrappeStore().get_settings()))
+
+
+@frappe.whitelist(allow_guest=True, xss_safe=True, methods=["GET"])
+def authorize():
+	"""The authorization endpoint: validate, send a guest to log in, show the consent page."""
+	outcome = oauth.begin_authorization(
+		frappe.request.args.to_dict(flat=False), frappe.session.user, FrappeStore()
+	)
+	if isinstance(outcome, oauth.NeedLogin):
+		return to_response(redirect("/login?redirect-to=" + quote(frappe.request.full_path, safe=""), 302))
+	if isinstance(outcome, oauth.Consent):
+		return to_response(consent_page.render(outcome, get_csrf_token()))
+	return to_response(outcome)
+
+
+@frappe.whitelist(methods=["POST"])
+def consent():
+	"""The consent POST: only a browser session that passed Frappe's CSRF check, never a request with an Authorization header.
+
+	Frappe skips its CSRF check when the session holds no token, so a session without one is refused here; the
+	`request_id` that only the consent page of this session holds is a second guard.
+	"""
+	if frappe.get_request_header("Authorization") or not frappe.session.data.get("csrf_token"):
+		return to_response(forbidden())
+	form = frappe.request.form.to_dict(flat=False)
+	return to_response(oauth.decide(form, frappe.session.user, FrappeStore()))
+
+
+@frappe.whitelist(allow_guest=True, xss_safe=True, methods=["POST"])
+def token():
+	"""The token endpoint; the parameters come from the form body only, never from the query string."""
+	return to_response(oauth.token(frappe.request.form.to_dict(flat=False), FrappeStore()))
+
+
+@frappe.whitelist(allow_guest=True, xss_safe=True, methods=["POST"])
+def revoke():
+	return to_response(oauth.revoke(frappe.request.form.to_dict(flat=False), FrappeStore()))
