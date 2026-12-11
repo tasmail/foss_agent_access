@@ -236,8 +236,8 @@ def test_a_document_comes_without_secrets_internal_keys_or_long_texts():
 
 
 def test_a_huge_document_is_refused_not_returned():
-	big = {f"f{i}": "x" * 9000 for i in range(40)}
-	b = FakeBackend([ORDER], docs={("Sales Order", "BIG"): {"name": "BIG", **big}})
+	rows = [{"item": "x" * 9000, "qty": i} for i in range(40)]
+	b = FakeBackend([ORDER], docs={("Sales Order", "BIG"): {"name": "BIG", "items": rows}})
 	failed, message, _ = run("get_document", {"doctype": "Sales Order", "name": "BIG"}, b)
 	assert failed and "too large" in message
 
@@ -258,13 +258,13 @@ def test_nested_values_are_cleaned_too():
 		docs={
 			("Sales Order", "N"): {
 				"name": "N",
-				"meta": {"secret_note": "x", "__y": 1, "ok": "v"},
-				"tags": ["a", "b" * 20_000],
+				"items": [{"secret_note": "x", "__y": 1, "ok": "v"}],
+				"notes": "b" * 20_000,
 			}
 		},
 	)
 	data = run("get_document", {"doctype": "Sales Order", "name": "N"}, b)[1]["document"]
-	assert data["meta"] == {"ok": "v"} and data["tags"][0] == "a" and data["tags"][1].endswith("[truncated]")
+	assert data["items"] == [{"ok": "v"}] and data["notes"].endswith("[truncated]")
 
 
 def test_a_password_field_of_a_child_table_is_not_returned_whatever_its_name():
