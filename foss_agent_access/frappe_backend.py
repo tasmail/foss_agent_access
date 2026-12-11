@@ -60,12 +60,21 @@ class FrappeBackend:
 			"issingle": bool(meta.issingle),
 			"istable": bool(meta.istable),
 			"is_submittable": bool(meta.is_submittable),
+			"child_passwords": {
+				df.options: [
+					c.fieldname for c in frappe.get_meta(df.options).fields if c.fieldtype == "Password"
+				]
+				for df in meta.fields
+				if df.fieldtype == "Table" and df.permlevel in levels
+			},
 			"fields": [
 				{
 					"fieldname": df.fieldname,
 					"label": df.label,
 					"fieldtype": df.fieldtype,
-					"options": df.options if df.fieldtype in ("Link", "Select", "Dynamic Link") else None,
+					"options": df.options
+					if df.fieldtype in ("Link", "Select", "Dynamic Link", "Table")
+					else None,
 					"reqd": df.reqd,
 					"in_list_view": df.in_list_view,
 					"writable": df.permlevel in write_levels and not df.read_only,

@@ -63,11 +63,11 @@ def authenticate():
 		frappe.local.flags[GRANT_FLAG] = grant
 
 
-def mcp_gate(settings, grant, token_presented):
+def mcp_gate(settings, grant, token_presented, session_user):
 	"""Before the MCP endpoint does anything: 403 while off, 401 with the challenge without a valid token, else None."""
 	base = active_address(settings)
 	if base is None:
 		return forbidden()
-	if grant is None:
+	if grant is None or session_user != grant["user"]:  # the session must be the token's user, else refuse
 		return unauthorized(base, token_presented)
 	return None
