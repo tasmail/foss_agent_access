@@ -26,7 +26,7 @@ Tools, all read-only: `search_doctypes`, `get_doctype_schema`, `list_documents`,
 a hard denylist of types that is never open (`policy.py`: users and roles, permissions, server and client scripts, settings,
 files, communications, the OAuth and own tables, and every type of the Core, Integrations, Email and Custom modules, every
 settings type and child table), externally authored content (Issue, Lead) closed by default, secrets and layout fields never
-returned, field names and operators from fixed lists (no free-text SQL), at most 50 rows, 10 filters and 256 KB per result,
+returned, field names and operators from fixed lists (no free-text SQL), at most 50 rows, 10 filters and 256 KB of UTF-8 data per result (the data is then sent as a JSON text inside the JSON-RPC reply, where quotes and backslashes add a little),
 long texts cut (a result always holds its first row and says where to continue with `next_start`), results marked as untrusted data, Password fields of child tables removed too.
 Malformed JSON in a request body never reaches the endpoint: Frappe answers it with its own error page before any hook runs, so
 the JSON-RPC parse error covers only invalid UTF-8 and an empty body. A missing, closed and unreadable type give the same answer.
