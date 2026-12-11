@@ -13,7 +13,7 @@
   "scope",
   "expires",
   "used",
-  "grant"
+  "grant_name"
  ],
  "fields": [
   {
@@ -77,9 +77,9 @@
    "read_only": 1
   },
   {
-   "fieldname": "grant",
+   "fieldname": "grant_name",
    "fieldtype": "Data",
-   "label": "Grant",
+   "label": "Grant name",
    "description": "The grant minted from this code.",
    "read_only": 1
   }

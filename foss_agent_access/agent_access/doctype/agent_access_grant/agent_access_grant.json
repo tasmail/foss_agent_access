@@ -59,8 +59,8 @@
   {
    "fieldname": "last_used",
    "fieldtype": "Float",
-   "label": "Last used (epoch seconds)",
-   "description": "Set when a token is issued.",
+   "label": "Last issued or refreshed (epoch seconds)",
+   "description": "Set when tokens are issued or refreshed, not on each call.",
    "read_only": 1
   },
   {

@@ -49,6 +49,10 @@ ACCESS_TTL = 60 * 60
 REFRESH_TTL = 30 * 24 * 60 * 60
 REFRESH_IDLE = 7 * 24 * 60 * 60
 CONSENT_TTL = 10 * 60
+# Used refresh hashes remembered per grant for reuse detection (64 hex characters and a newline each). An older one is
+# still refused, because only the current hash is accepted; it just no longer revokes the grant.
+RETIRED_KEEP = 64
+RETIRED_ENTRY = 65
 
 
 @dataclass(frozen=True)

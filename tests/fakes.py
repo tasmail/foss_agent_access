@@ -1,18 +1,29 @@
 """An in-memory stand-in for `foss_agent_access.store.FrappeStore`, so the logic runs without a bench."""
 
 from foss_agent_access.config import Settings
+from foss_agent_access.oauth import retire
 
 
 class FakeStore:
+	"""Rows are plain dicts, as the real store returns them."""
+
 	def __init__(self, enabled=True, public_address="https://erp.example.com"):
 		self.settings = Settings(enabled, public_address)
 		self.admin_clients = {}
+		self.pending, self.codes, self.grants = {}, {}, {}
+		self.disabled_users = set()
+		self.before_rotate = None  # a callable run between the read and the swap: a concurrent request
 
 	def get_settings(self):
 		return self.settings
 
 	def get_admin_client(self, client_id):
-		return self.admin_clients.get(client_id)
+		"""Like MariaDB: the lookup ignores case and trailing spaces, and the row carries its stored name."""
+		wanted = client_id.rstrip(" ").casefold()
+		for stored, row in self.admin_clients.items():
+			if stored.casefold() == wanted:
+				return {**row, "client_id": stored}
+		return None
 
 	def admin_redirect_uris(self):
 		return [uri for row in self.admin_clients.values() for uri in row["redirect_uris"]]
@@ -24,3 +35,53 @@ class FakeStore:
 			"loopback": loopback,
 			"added_by": added_by,
 		}
+
+	def put_pending(self, request_id, data, ttl):
+		self.pending[request_id] = dict(data)
+
+	def pop_pending(self, request_id):
+		return self.pending.pop(request_id, None)
+
+	def put_code(self, ident, data, now):
+		self.codes[ident] = {"used": False, "grant_name": None, **data}
+
+	def get_code(self, ident, for_update=False):
+		row = self.codes.get(ident)
+		return dict(row) if row else None
+
+	def claim_code(self, ident):
+		if self.codes[ident]["used"]:
+			return False
+		self.codes[ident]["used"] = True
+		return True
+
+	def set_code_grant(self, ident, grant_name):
+		self.codes[ident]["grant_name"] = grant_name
+
+	def create_grant(self, grant_name, data):
+		self.grants[grant_name] = {"revoked": False, "retired_refresh_hashes": "", **data}
+
+	def get_grant(self, grant_name):
+		row = self.grants.get(grant_name)
+		return dict(row) if row else None
+
+	def rotate_refresh(self, grant_name, old_hash, access_hash, access_expires, refresh_hash, now):
+		if self.before_rotate:
+			self.before_rotate()
+		row = self.grants[grant_name]
+		if row["revoked"] or row["refresh_token_hash"] != old_hash:
+			return False
+		row.update(
+			access_token_hash=access_hash,
+			access_expires=access_expires,
+			refresh_token_hash=refresh_hash,
+			last_used=now,
+			retired_refresh_hashes=retire(row["retired_refresh_hashes"], old_hash),
+		)
+		return True
+
+	def revoke_grant(self, grant_name):
+		self.grants[grant_name]["revoked"] = True
+
+	def user_enabled(self, user):
+		return user not in self.disabled_users
