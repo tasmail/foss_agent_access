@@ -79,8 +79,9 @@ jobs:
           bench --site test_site install-app foss_agent_access
           ./env/bin/pip install pytest==9.2.0
       - name: Integration tests
-        working-directory: /home/runner/frappe-bench/apps/foss_agent_access
+        # Frappe finds its log folder from the working directory: run from the bench's `sites` folder.
+        working-directory: /home/runner/frappe-bench/sites
         env:
           FAA_SITE: test_site
           FAA_SITES_PATH: /home/runner/frappe-bench/sites
-        run: /home/runner/frappe-bench/env/bin/python -m pytest tests/integration -v
+        run: ../env/bin/python -m pytest ../apps/foss_agent_access/tests/integration -v
