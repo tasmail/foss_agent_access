@@ -51,7 +51,7 @@ Plan approval never authorises a side effect, a merge or a deploy. Nothing is pu
   A Frappe upgrade is guarded by the version-pin test (`tests/test_skeleton.py`).
 - **Tabs**, line length 110 (`ruff format`).
 - Commit messages: one imperative English sentence without a prefix ("Add ...", "Fix ..."), one logical change per commit.
-- Unit tests run without a bench. Logic lives in modules that do not import Frappe at module level and take the database as a
+- Unit tests run without a bench; `tests/integration` runs in the bench job of CI (see the README) and is skipped without Frappe. Logic lives in modules that do not import Frappe at module level and take the database as a
   `store` argument (`tests/fakes.py` is the in-memory stand-in). The few files that must import Frappe (`api.py`, `mcp.py`,
   `store.py`, the DocType controllers) stay thin wrappers, are omitted from the coverage gate in `pyproject.toml`, and are
   exercised on a site. A decision goes into the tested modules, never into a wrapper.
