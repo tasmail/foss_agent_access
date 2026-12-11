@@ -16,6 +16,7 @@ ORDER = doctype(
 		field("grand_total", "Currency"),
 		field("notes", "Text"),
 	],
+	child_passwords={"Sales Order Item": ["child_pw"]},
 )
 ROWS = [
 	{
@@ -235,8 +236,8 @@ def test_a_document_comes_without_secrets_internal_keys_or_long_texts():
 
 
 def test_a_huge_document_is_refused_not_returned():
-	big = {f"f{i}": "x" * 9000 for i in range(40)}
-	b = FakeBackend([ORDER], docs={("Sales Order", "BIG"): {"name": "BIG", **big}})
+	rows = [{"item": "x" * 9000, "qty": i} for i in range(40)]
+	b = FakeBackend([ORDER], docs={("Sales Order", "BIG"): {"name": "BIG", "items": rows}})
 	failed, message, _ = run("get_document", {"doctype": "Sales Order", "name": "BIG"}, b)
 	assert failed and "too large" in message
 
@@ -257,10 +258,78 @@ def test_nested_values_are_cleaned_too():
 		docs={
 			("Sales Order", "N"): {
 				"name": "N",
-				"meta": {"secret_note": "x", "__y": 1, "ok": "v"},
-				"tags": ["a", "b" * 20_000],
+				"items": [{"secret_note": "x", "__y": 1, "ok": "v"}],
+				"notes": "b" * 20_000,
 			}
 		},
 	)
 	data = run("get_document", {"doctype": "Sales Order", "name": "N"}, b)[1]["document"]
-	assert data["meta"] == {"ok": "v"} and data["tags"][0] == "a" and data["tags"][1].endswith("[truncated]")
+	assert data["items"] == [{"ok": "v"}] and data["notes"].endswith("[truncated]")
+
+
+def test_a_password_field_of_a_child_table_is_not_returned_whatever_its_name():
+	rows = [
+		{"item_code": "A", "child_pw": "***", "qty": 1},
+		{"item_code": "B", "child_pw": "*****", "qty": 2},
+	]
+	doc = {"name": "C", "items": rows, "notes": "kept"}
+	b = FakeBackend([ORDER], docs={("Sales Order", "C"): doc})
+	document = run("get_document", {"doctype": "Sales Order", "name": "C"}, b)[1]["document"]
+	assert document["items"] == [{"item_code": "A", "qty": 1}, {"item_code": "B", "qty": 2}]
+	assert document["notes"] == "kept"  # only the child type's own Password fields go
+
+
+def test_a_table_of_an_unknown_child_type_still_loses_top_level_password_names():
+	b = FakeBackend(
+		[ORDER], docs={("Sales Order", "C"): {"name": "C", "items": [{"secret_note": "x", "ok": 1}]}}
+	)
+	document = run("get_document", {"doctype": "Sales Order", "name": "C"}, b)[1]["document"]
+	assert document["items"] == [{"ok": 1}]
+
+
+def test_the_first_row_is_always_returned_even_when_alone_it_is_too_big_and_the_next_start_is_given():
+	fields = ["name", "owner", "creation", "modified", "modified_by", "customer", "status", "notes"]
+	big = "\U0001f600" * 10_000  # 4 bytes each: seven such fields are about 280 KB
+	huge = {f: big for f in fields} | {"name": "SO-0"}
+	rows = [huge, huge | {"name": "SO-1"}]
+	b = FakeBackend([ORDER], rows={"Sales Order": rows})
+	failed, data, _ = run("list_documents", {"doctype": "Sales Order", "fields": fields, "limit": 2}, b)
+	assert not failed and len(data["rows"]) == 1 and data["rows"][0]["name"] == "SO-0"
+	assert data["has_more"] is True and data["next_start"] == 1
+	assert data["rows"][0]["customer"].endswith("[truncated]")
+	assert len(json.dumps(data, ensure_ascii=False).encode()) <= tools.MAX_RESULT_BYTES + 1000
+
+
+def test_a_result_is_counted_in_real_utf8_bytes_not_ascii_escapes():
+	text = "é" * 9_000  # 2 bytes each in UTF-8, 6 escaped
+	rows = [{"name": f"SO-{i}", "notes": text, "customer": text} for i in range(20)]
+	b = FakeBackend([ORDER], rows={"Sales Order": rows})
+	arguments = {"doctype": "Sales Order", "fields": ["name", "notes", "customer"]}
+	failed, data, _ = run("list_documents", arguments, b)
+	wire = tools.call(b, "list_documents", arguments)["content"][0]["text"]
+	assert not failed and len(wire.encode()) <= tools.MAX_RESULT_BYTES + 1000
+	assert "\\u00e9" not in wire and "é" in wire  # not ASCII-escaped
+	assert len(data["rows"]) == 7 and data["next_start"] == len(data["rows"]) and data["has_more"] is True
+
+
+def test_the_next_start_is_given_only_when_there_is_more():
+	data = run("list_documents", {"doctype": "Sales Order", "limit": 5, "fields": ["name"]})[1]
+	assert data["has_more"] is True and data["next_start"] == 5
+	short = run("list_documents", {"doctype": "Sales Order", "limit": 50, "start": 55, "fields": ["name"]})[1]
+	assert short["has_more"] is False and "next_start" not in short
+
+
+def test_a_field_the_user_may_not_read_is_not_named_even_as_null():
+	doc = {
+		"name": "C",
+		"customer": "X",
+		"confidential": None,
+		"secret_note": "*****",
+		"unknown_field": 1,
+		"docstatus": 0,
+		"idx": 0,
+		"doctype": "Sales Order",
+	}
+	b = FakeBackend([ORDER], docs={("Sales Order", "C"): doc})
+	document = run("get_document", {"doctype": "Sales Order", "name": "C"}, b)[1]["document"]
+	assert document == {"name": "C", "customer": "X", "docstatus": 0, "idx": 0, "doctype": "Sales Order"}

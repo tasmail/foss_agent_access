@@ -27,3 +27,61 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest --cov --cov-report=term-missing
+
+  # The files that import Frappe (the permission-aware backend, the store, the DocTypes) run here on a real bench, with
+  # MariaDB and Redis. The passwords below belong to throwaway service containers of this job and protect nothing.
+  integration:
+    runs-on: ubuntu-24.04  # pinned: the bench needs a stable system, not whatever `latest` is this month
+    timeout-minutes: 40
+    services:
+      mariadb:
+        image: mariadb:10.6
+        env:
+          MARIADB_ROOT_PASSWORD: ci-throwaway
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping" --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: System packages
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libcups2-dev
+      - name: MariaDB settings Frappe needs
+        run: |
+          mysql --ssl-mode=DISABLED --host 127.0.0.1 -uroot -pci-throwaway -e "SET GLOBAL character_set_server = 'utf8mb4'; SET GLOBAL collation_server = 'utf8mb4_unicode_ci';"
+      - name: Bench, site and app
+        run: |
+          pip install frappe-bench
+          cd ~
+          bench init frappe-bench --skip-assets --skip-redis-config-generation --python "$(which python)" --frappe-branch version-15
+          cd frappe-bench
+          bench set-config -g db_host 127.0.0.1
+          bench set-config -g redis_cache redis://127.0.0.1:6379
+          bench set-config -g redis_queue redis://127.0.0.1:6379
+          bench set-config -g redis_socketio redis://127.0.0.1:6379
+          bench new-site test_site --db-root-username root --db-root-password ci-throwaway --admin-password admin --no-mariadb-socket --mariadb-user-host-login-scope='%'
+          bench get-app foss_agent_access "$GITHUB_WORKSPACE"
+          bench --site test_site install-app foss_agent_access
+          ./env/bin/pip install pytest==9.2.0
+      - name: Integration tests
+        # Frappe finds its log folder from the working directory: run from the bench's `sites` folder.
+        working-directory: /home/runner/frappe-bench/sites
+        env:
+          FAA_SITE: test_site
+          FAA_SITES_PATH: /home/runner/frappe-bench/sites
+        run: ../env/bin/python -m pytest ../apps/foss_agent_access/tests/integration -v

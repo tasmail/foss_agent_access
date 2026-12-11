@@ -93,7 +93,7 @@ def test_ping_notifications_and_unknown_methods():
 	reply, body = post(rpc("notifications/initialized", id=None))
 	assert reply.status == 202 and reply.body == "" and body is None
 	reply, body = post(rpc("resources/list"))
-	assert reply.status == 404 and body["error"]["code"] == mcp.METHOD_NOT_FOUND and body["id"] == 1
+	assert reply.status == 200 and body["error"]["code"] == mcp.METHOD_NOT_FOUND and body["id"] == 1
 	assert post(rpc("tools/list", id="abc"))[1]["id"] == "abc"
 
 
@@ -259,9 +259,11 @@ def test_the_2026_revision_discovers_instead_of_initialising_and_wraps_results()
 	)
 	assert result["ttlMs"] == 3_600_000 and result["cacheScope"] == "private"
 	message, headers = modern("initialize", INIT)
-	assert post(message, headers)[0].status == 404  # no handshake in this revision
+	assert post(message, headers)[1]["error"]["code"] == mcp.METHOD_NOT_FOUND  # no handshake in this revision
 	message, headers = modern("server/discover")
-	assert post(rpc("server/discover"))[0].status == 404  # not available to a legacy request
+	assert (
+		post(rpc("server/discover"))[1]["error"]["code"] == mcp.METHOD_NOT_FOUND
+	)  # not for a legacy request
 
 
 def test_the_2026_revision_checks_its_headers_and_metadata():
