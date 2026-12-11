@@ -163,6 +163,8 @@ Do these in a private window with the throwaway user, once in Ukrainian and once
 
 ## 6. The checks of the plan (section 9)
 
+Note on check 15: the cap of 120 requests a minute on each guest route (authorize, token, revoke) is counted for the whole site, not per address (accepted for the first version): a flood from one address can lock everyone out of that route for a minute. Run the burst test last, and wait a minute afterwards before other checks.
+
 | Check | What to do | Expect |
 | --- | --- | --- |
 | 1 | Module off, then the metadata and MCP routes | 403 |
