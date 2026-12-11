@@ -67,6 +67,7 @@ class McpContext:
 	counter: object = None  # `incr(key, amount, ttl)`: see `limits.py`
 	log: object = None  # called with a log row
 	ip: str = ""
+	client_name: str = ""
 
 
 @dataclass
@@ -298,7 +299,9 @@ def _dispatch(method, params, version, context):
 	if method == "tools/list":
 		require_scope(context, "agent.read")
 		return {
-			"tools": tools.definitions(scopes_of(context.grant)),
+			"tools": tools.definitions(
+				scopes_of(context.grant), policy.can_draft(context.policy or policy.Policy(), context.roles)
+			),
 			"ttlMs": 3_600_000,
 			"cacheScope": "private",
 		}
@@ -310,7 +313,10 @@ def _dispatch(method, params, version, context):
 		if name in tools.DRAFT_TOOLS:
 			require_scope(context, "agent.draft")
 		access = policy.Access(
-			context.policy or policy.Policy(), frozenset(context.roles), frozenset(scopes_of(context.grant))
+			context.policy or policy.Policy(),
+			frozenset(context.roles),
+			frozenset(scopes_of(context.grant)),
+			context.client_name,
 		)
 		return _call_tool(context, name, arguments, access)
 	raise McpError(METHOD_NOT_FOUND, "Unknown MCP method", 200)

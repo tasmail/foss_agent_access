@@ -190,31 +190,22 @@ def _value(value):
 	return value
 
 
-def _row(row, hidden, children=None):
-	"""A row without secrets or internal keys and with long texts cut. `children` maps a table field to the Password
-	fields of its child type, which have their own names."""
-	children = children or {}
-	clean = {}
-	for key, value in row.items():
-		if key.startswith("__") or key in hidden:
-			continue
-		if isinstance(value, list):
-			secret = hidden | set(children.get(key, ()))
-			value = [_row(child, secret) if isinstance(child, dict) else _value(child) for child in value]
-		elif isinstance(value, dict):
-			value = _row(value, hidden)
-		clean[key] = _value(value)
-	return clean
-
-
-def _child_secrets(info):
-	"""Table field name -> the Password fields of its child type."""
-	passwords = info.get("child_passwords") or {}
+def _row(row, hidden):
+	"""A flat row without secrets or internal keys and with long texts cut."""
 	return {
-		f["fieldname"]: passwords.get(f.get("options"), ())
-		for f in info["fields"]
-		if f["fieldtype"] == "Table"
+		key: _value(value) for key, value in row.items() if not key.startswith("__") and key not in hidden
 	}
+
+
+CHILD_STANDARD = ("name", "idx", "docstatus", "doctype", "parent", "parenttype", "parentfield")
+TABLE_TYPES = ("Table", "Table MultiSelect")
+
+
+def _child_row(row, fields):
+	"""A child row with only the fields of its type that this user may read, as the backend reports them."""
+	allowed = {f["fieldname"] for f in fields if f["fieldtype"] not in policy.HIDDEN_FIELDTYPES}
+	allowed.update(CHILD_STANDARD)
+	return {key: _value(value) for key, value in row.items() if key in allowed and not key.startswith("__")}
 
 
 def _hidden(info):
@@ -313,13 +304,19 @@ def get_document(backend, args, access):
 	name = _text(args, "name", True, 140)
 	raw = backend.get_doc(info["name"], name)
 	# Frappe blanks the fields of a higher permission level instead of removing them: keep only the fields this user
-	# may read (and the tables), so that an unreadable field is not even named.
-	readable = (
-		_selectable(info)
-		| {f["fieldname"] for f in info["fields"] if f["fieldtype"] == "Table"}
-		| {"doctype", "idx"}
-	)
-	document = _row({k: v for k, v in raw.items() if k in readable}, _hidden(info), _child_secrets(info))
+	# may read (the parent's and each child type's own), so that an unreadable field is not even named.
+	readable = _selectable(info) | {"doctype", "idx"}
+	tables = {f["fieldname"]: f.get("options") for f in info["fields"] if f["fieldtype"] in TABLE_TYPES}
+	child_fields = info.get("child_fields") or {}
+	document = {}
+	for key, value in raw.items():
+		if key in tables:
+			rows = value if isinstance(value, list) else []
+			document[key] = [
+				_child_row(r, child_fields.get(tables[key], ())) for r in rows if isinstance(r, dict)
+			]
+		elif key in readable and not isinstance(value, (dict, list)):
+			document[key] = _value(value)
 	if _size(document) > MAX_RESULT_BYTES:
 		raise ToolError("The document is too large to return")
 	return {"doctype": info["name"], "document": document, "note": UNTRUSTED}
@@ -335,7 +332,14 @@ DEFINITIONS["create_draft"] = {
 	"post the draft; you cannot post, cancel, change or delete documents.",
 	"inputSchema": {
 		"type": "object",
-		"properties": {"doctype": _DOCTYPE, "values": {"type": "object"}},
+		"properties": {
+			"doctype": _DOCTYPE,
+			"values": {"type": "object"},
+			"request_key": {
+				"type": "string",
+				"description": "Optional. The same key within 10 minutes will not create a second draft.",
+			},
+		},
 		"required": ["doctype", "values"],
 		"additionalProperties": False,
 	},
@@ -356,20 +360,47 @@ def _draft_value(value):
 	return value
 
 
-def _draft_row(row):
+LINK_ERROR = "A linked document does not exist or is not available to you"
+DRAFT_SKIP = policy.NO_DRAFT_FIELDTYPES - {"Table"}
+
+
+def _draft_fields(fields):
+	"""The fields of a type a draft may set: writable for this user, not read-only, not secrets, files or layout."""
+	return {f["fieldname"]: f for f in fields if f.get("writable") and f["fieldtype"] not in DRAFT_SKIP}
+
+
+def _links(fields, row, found):
+	"""Add `(document type, name)` of every Link and Dynamic Link value of a row: each must be readable by the user."""
+	for name, field_def in fields.items():
+		value = row.get(name)
+		if value in (None, "") or field_def["fieldtype"] not in ("Link", "Dynamic Link"):
+			continue
+		target = (
+			field_def.get("options")
+			if field_def["fieldtype"] == "Link"
+			else row.get(field_def.get("options"))
+		)
+		if not isinstance(value, str) or not isinstance(target, str) or not target:
+			raise ToolError(LINK_ERROR)
+		found.append((target, value))
+
+
+def _draft_row(row, fields):
+	"""A child row cut down to the child type's own writable fields; protected keys are dropped, anything else is refused."""
 	if not isinstance(row, dict) or len(row) > MAX_CHILD_KEYS:
 		raise ToolError(f"A child row must be an object of at most {MAX_CHILD_KEYS} fields")
 	clean = {}
 	for key, value in row.items():
-		if not isinstance(key, str) or key.startswith("_"):
-			raise ToolError("A child field name is not valid")
-		if key not in policy.FORBIDDEN_DRAFT_KEYS:  # protected keys are dropped, not an error
-			clean[key] = _draft_value(value)
+		if key in policy.FORBIDDEN_DRAFT_KEYS:  # dropped, not an error
+			continue
+		if key not in fields:
+			raise ToolError(f"Unknown or read-only field in a child row: {str(key)[:40]}")
+		clean[key] = _draft_value(value)
 	return clean
 
 
 def create_draft(backend, args, access):
-	args = _arguments(args, ("doctype", "values"))
+	args = _arguments(args, ("doctype", "values", "request_key"))
 	info = _info(backend, _text(args, "doctype", True), access, "draft")
 	problem = policy.draft_problem(info)
 	if problem:
@@ -383,9 +414,9 @@ def create_draft(backend, args, access):
 	values = args.get("values")
 	if not isinstance(values, dict) or not values:
 		raise ToolError("values must be a non-empty object of field values")
-	skip = policy.HIDDEN_FIELDTYPES - {"Table"}
-	writable = {f["fieldname"]: f for f in info["fields"] if f.get("writable") and f["fieldtype"] not in skip}
-	clean = {}
+	writable = _draft_fields(info["fields"])
+	child_fields = info.get("child_fields") or {}
+	clean, links = {}, []
 	for key, value in values.items():
 		if key in policy.FORBIDDEN_DRAFT_KEYS:
 			continue  # ignored: a draft is always docstatus 0, owned by the user, named by Frappe
@@ -394,12 +425,18 @@ def create_draft(backend, args, access):
 		if writable[key]["fieldtype"] == "Table":
 			if not isinstance(value, list) or len(value) > MAX_CHILD_ROWS:
 				raise ToolError(f"{key} must be a list of at most {MAX_CHILD_ROWS} row objects")
-			clean[key] = [_draft_row(row) for row in value]
+			fields = _draft_fields(child_fields.get(writable[key].get("options"), ()))
+			clean[key] = [_draft_row(row, fields) for row in value]
+			for row in clean[key]:
+				_links(fields, row, links)
 		else:
 			clean[key] = _draft_value(value)
+	_links(writable, clean, links)
 	if not clean or _size(clean) > MAX_DRAFT_BYTES:
 		raise ToolError("The draft is empty or too large")
-	created = backend.create_draft(info["name"], clean)
+	if links and not backend.links_readable(links):
+		raise ToolError(LINK_ERROR)
+	created = backend.create_draft(info["name"], clean, access.label)
 	return {
 		"doctype": info["name"],
 		"name": created["name"],
@@ -418,12 +455,12 @@ HANDLERS = {
 }
 
 
-def definitions(scopes):
-	"""The tools a grant with these scopes can use: drafting only with the draft scope."""
+def definitions(scopes, can_draft=True):
+	"""The tools a grant with these scopes can use: drafting only with the draft scope and a draft rule for the user."""
 	return [
 		{"name": name, **DEFINITIONS[name]}
 		for name in HANDLERS
-		if name not in DRAFT_TOOLS or "agent.draft" in scopes
+		if name not in DRAFT_TOOLS or ("agent.draft" in scopes and can_draft)
 	]
 
 

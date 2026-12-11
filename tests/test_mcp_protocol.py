@@ -44,6 +44,7 @@ def context(scope="agent.read", origins=(), policy=POLICY, roles=("Sales User",)
 		counter or COUNTER,
 		LOGS.append,
 		"203.0.113.9",
+		"Claude Code",
 	)
 
 
@@ -480,3 +481,25 @@ def test_an_exhausted_row_budget_does_not_stop_a_draft_which_returns_no_rows():
 	values = {"doctype": "Sales Order", "values": {"customer": "C"}}
 	reply, body = call(counter, "create_draft", values, scope="agent.read agent.draft")
 	assert reply.status == 200 and body["result"]["isError"] is False and LOGS[-1]["result"] == "ok"
+
+
+def test_the_draft_tool_is_listed_only_when_a_draft_rule_applies_to_the_users_roles():
+	def names(**kw):
+		request = mcp.McpRequest(
+			"POST", Headers({"Accept": "*/*"}), json.dumps(rpc("tools/list")).encode(), "application/json"
+		)
+		reply = mcp.serve(request, context("agent.draft", **kw))
+		return [t["name"] for t in json.loads(reply.body)["result"]["tools"]]
+
+	assert "create_draft" in names()
+	assert "create_draft" not in names(roles=("Stock User",))
+	assert "create_draft" not in names(
+		policy=Policy(frozenset({"Sales User"}), (("Sales User", "Sales Order", True, False),))
+	)
+	assert "create_draft" not in names(policy=Policy())
+
+
+def test_the_assistants_name_reaches_the_draft_it_makes():
+	BACKEND.labels.clear()
+	reply, _ = call_draft("agent.read agent.draft")
+	assert reply.status == 200 and BACKEND.labels == ["Claude Code"]

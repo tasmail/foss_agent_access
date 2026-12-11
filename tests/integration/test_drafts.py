@@ -1,0 +1,243 @@
+"""The Frappe-only code of the policy and drafts, on the bench: who may create, what a draft may set, links, blockers."""
+
+import json
+
+import frappe
+import pytest
+
+from foss_agent_access import mcp_protocol, oauth, tools
+from foss_agent_access.frappe_backend import FrappeBackend
+from foss_agent_access.store import FrappeStore
+from tests.integration.helpers import ALL_ROLES, PUBLIC, email, enable_module, run_tool
+
+
+def draft(user, values, **extra):
+	return run_tool(user, "create_draft", {"doctype": "Faa Order", "values": values, **extra})
+
+
+def order_count():
+	return frappe.db.count("Faa Order")
+
+
+def test_a_user_without_create_rights_cannot_make_a_draft_even_with_a_rule():
+	before = order_count()
+	failed, message = draft("olive", {"customer": "C1", "amount": 1})
+	assert (failed, message) == (True, "Not permitted")
+	assert order_count() == before
+
+
+def test_a_draft_is_docstatus_zero_owned_by_the_user_and_marked_as_the_assistants():
+	failed, data = draft(
+		"bob",
+		{
+			"customer": "C1",
+			"amount": 7,
+			"items": [{"item": "A", "qty": 2}],
+			"docstatus": 1,
+			"owner": email("mia"),
+			"name": "HACK",
+		},
+	)
+	assert not failed, data
+	doc = frappe.get_doc("Faa Order", data["name"])
+	assert doc.docstatus == 0 and doc.owner == email("bob") and doc.name != "HACK" and len(doc.items) == 1
+	comments = frappe.get_all(
+		"Comment", filters={"reference_doctype": "Faa Order", "reference_name": doc.name}, pluck="content"
+	)
+	assert any(
+		"Prepared by an AI assistant (Integration Assistant) on behalf of bob@faa.test" in c for c in comments
+	), comments
+
+
+@pytest.mark.parametrize(
+	"key",
+	[
+		"ro_total",
+		"secret",
+		"confidential",
+		"flags",
+		"validate",
+		"has_permission",
+		"db_insert",
+		"get_valid_dict",
+		"parent_doc",
+		"nope",
+	],
+)
+def test_a_parent_field_that_is_read_only_secret_higher_level_or_not_a_field_is_refused(key):
+	before = order_count()
+	failed, message = draft("bob", {"customer": "C1", key: "v"})
+	assert failed and "read-only" in message and order_count() == before
+
+
+@pytest.mark.parametrize(
+	"key",
+	[
+		"ro_calc",
+		"child_pw",
+		"att",
+		"child_conf",
+		"flags",
+		"validate",
+		"has_permission",
+		"parent_doc",
+		"db_insert",
+		"get_valid_dict",
+	],
+)
+def test_a_child_field_that_is_read_only_secret_a_file_higher_level_or_not_a_field_is_refused(key):
+	before = order_count()
+	failed, message = draft("bob", {"customer": "C1", "items": [{"item": "A", key: "x"}]})
+	assert failed and "child row" in message and order_count() == before
+
+
+def test_a_link_to_a_document_the_user_cannot_read_is_refused_with_one_answer_whether_it_exists_or_not():
+	answers = set()
+	for target in ("L1", "ZZZ"):
+		failed, message = draft("bob", {"customer": "C1", "linked": target})
+		assert failed
+		answers.add(message)
+	assert answers == {tools.LINK_ERROR}
+	failed, message = draft("alice", {"customer": "C2"})  # C2 is outside alice's user permission
+	assert failed and message == tools.LINK_ERROR
+	assert not draft("alice", {"customer": "C1"})[0]
+
+
+def test_no_secret_comes_in_through_fetch_from():
+	failed, _ = draft("bob", {"customer": "C1", "linked": "L1"})
+	assert failed
+	assert not frappe.db.exists("Faa Order", {"linked": "L1"})
+
+
+def test_every_failed_insert_gives_the_same_answer_and_writes_no_error_log():
+	assert not draft("bob", {"customer": "C1", "code": "DUP-1"})[0]
+	logs = frappe.db.count("Error Log")
+	failed, duplicate = draft("bob", {"customer": "C1", "code": "DUP-1"})
+	assert failed and duplicate.startswith("The draft could not be created")
+	failed, other = draft("bob", {"customer": "C1", "code": "x" * 500})
+	assert failed and other == duplicate
+	assert frappe.db.count("Error Log") == logs
+
+
+def make_notification():
+	return frappe.get_doc(
+		{
+			"doctype": "Notification",
+			"name": "Faa Test Notification",
+			"document_type": "Faa Order",
+			"event": "New",
+			"channel": "System Notification",
+			"subject": "New order",
+			"message": "x",
+			"enabled": 1,
+			"recipients": [{"receiver_by_document_field": "owner"}],
+		}
+	).insert()
+
+
+def test_a_type_with_a_notification_is_refused_for_drafts_and_refused_in_the_policy_table():
+	enable_module()
+	notification = make_notification()
+	assert FrappeBackend().draft_blockers("Faa Order") == ["a notification"]
+	failed, message = draft("bob", {"customer": "C1"})
+	assert failed and "a notification" in message
+	frappe.set_user("Administrator")
+	settings = frappe.get_doc("Agent Access Settings")
+	with pytest.raises(frappe.ValidationError):
+		settings.save()  # the rules ask for drafts of Faa Order
+	notification.delete()
+	assert FrappeBackend().draft_blockers("Faa Order") == []
+	assert not draft("bob", {"customer": "C1"})[0]
+
+
+def test_the_policy_and_the_connect_roles_are_read_from_the_settings():
+	enable_module()
+	policy = FrappeStore().get_policy()
+	assert policy.connect_roles == frozenset(ALL_ROLES)
+	assert ("Faa User", "Faa Order", True, True) in policy.rules and (
+		"Faa User",
+		"Faa Customer",
+		True,
+		False,
+	) in policy.rules
+	store = FrappeStore()
+	assert store.user_allowed(email("alice")) and store.user_allowed(email("mia"))
+	assert not store.user_allowed(email("nobody"))  # no connect role
+	assert not store.user_allowed("Administrator")
+
+
+def test_through_the_protocol_with_the_real_policy_and_roles():
+	import json
+
+	enable_module()
+	frappe.set_user(email("bob"))
+	store = FrappeStore()
+
+	def call(name, arguments):
+		body = json.dumps(
+			{
+				"jsonrpc": "2.0",
+				"id": 1,
+				"method": "tools/call",
+				"params": {"name": name, "arguments": arguments},
+			}
+		).encode()
+		request = mcp_protocol.McpRequest("POST", {"Accept": "*/*"}, body, "application/json")
+		context = mcp_protocol.McpContext(
+			PUBLIC,
+			{"user": email("bob"), "scope": "agent.read agent.draft", "client_id": "aac_x", "name": "g"},
+			FrappeBackend(),
+			lambda: set(),
+			store.get_policy(),
+			frozenset(frappe.get_roles()),
+			"Integration Assistant",
+		)
+		return json.loads(mcp_protocol.serve(request, context).body)
+
+	listed = call("list_documents", {"doctype": "Faa Order", "fields": ["amount"]})
+	assert listed["result"]["isError"] is False
+	frappe.set_user("Administrator")
+	settings = frappe.get_doc("Agent Access Settings")
+	settings.set("rules", [{"role": "Faa User", "document_type": "Faa Customer", "read": 1}])
+	settings.save()
+	frappe.set_user(email("bob"))
+	closed = call("list_documents", {"doctype": "Faa Order", "fields": ["amount"]})
+	assert closed["result"]["isError"] is True and "not available" in closed["result"]["content"][0]["text"]
+
+
+def test_losing_the_connect_role_ends_the_connection_at_the_next_call_and_refuses_the_refresh():
+	from tests.integration import test_oauth
+
+	enable_module()
+	client = frappe.get_doc(
+		{
+			"doctype": "Agent Access Client",
+			"display_name": "Faa Role Loss",
+			"redirect_uris": [{"uri": test_oauth.REDIRECT}],
+		}
+	).insert()
+	frappe.db.commit()
+	try:
+		store = FrappeStore()
+		code, verifier = test_oauth.make_code(client.name)
+		data = json.loads(oauth.token(test_oauth.token_form(client.name, code, verifier), store).body)
+		frappe.db.commit()
+		assert oauth.authenticate(data["access_token"], store, PUBLIC)
+		user = frappe.get_doc("User", email("alice"))
+		user.remove_roles("Faa User")
+		frappe.db.commit()
+		try:
+			assert oauth.authenticate(data["access_token"], store, PUBLIC) is None
+			form = {
+				"grant_type": ["refresh_token"],
+				"refresh_token": [data["refresh_token"]],
+				"client_id": [client.name],
+			}
+			assert oauth.token(form, store).status == 400
+		finally:
+			user.add_roles("Faa User")
+			frappe.db.commit()
+	finally:
+		frappe.delete_doc("Agent Access Client", client.name, force=True)
+		frappe.db.sql("delete from `tabAgent Access Grant`")
+		frappe.db.commit()

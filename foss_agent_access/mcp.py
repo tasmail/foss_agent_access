@@ -17,6 +17,7 @@ def handle():
 	if refusal:
 		return to_response(refusal)
 	request = frappe.request
+	client = clients.find_client(grant["client_id"], store)
 	context = mcp_protocol.McpContext(
 		active_address(settings),
 		grant,
@@ -27,6 +28,7 @@ def handle():
 		store,
 		store.add_log,
 		frappe.local.request_ip,
+		client.name if client else "unknown",
 	)
 	return to_response(
 		mcp_protocol.serve(

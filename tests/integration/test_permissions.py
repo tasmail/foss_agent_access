@@ -82,6 +82,6 @@ def test_a_permlevel_field_of_a_child_row_is_for_the_roles_that_may_read_it():
 	"""Frappe blanks it for a user without the permission level: the value must not come back, and a manager still sees it."""
 	name = first_order("bob", 101)
 	bob = run_tool("bob", "get_document", {"doctype": "Faa Order", "name": name})[1]["document"]
-	assert "child-for-managers" not in str(bob) and bob["items"][0].get("child_conf") is None
+	assert "child-for-managers" not in str(bob) and "child_conf" not in bob["items"][0]
 	mia = run_tool("mia", "get_document", {"doctype": "Faa Order", "name": name})[1]["document"]
 	assert mia["items"][0]["child_conf"] == "child-for-managers"

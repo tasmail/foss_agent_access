@@ -198,3 +198,53 @@ def test_the_policy_table_is_checked_when_saved():
 	text = " | ".join(problems)
 	assert "listed twice" in text and "cannot be drafted" in text and "User is closed" in text
 	assert "Nope is not a document type" in text and "allows nothing" in text
+
+
+def test_roles_everybody_has_cannot_gate_connecting_or_a_rule():
+	assert policy.connect_role_problems(["Sales User", "System Manager"]) == []
+	assert len(policy.connect_role_problems(["All", "Guest", "Sales User"])) == 2
+	infos = {"Sales Order": draftable(name="Sales Order", module="Selling")}
+	problems = policy.rule_problems(
+		[("All", "Sales Order", True, False), ("Guest", "Sales Order", True, False)], infos.get
+	)
+	assert sum("held by every user" in p for p in problems) == 2
+
+
+def test_a_draft_rule_is_refused_for_a_type_with_something_that_would_act_on_it():
+	infos = {"Sales Order": draftable(name="Sales Order", module="Selling")}
+	blockers = {"Sales Order": ["a notification", "a workflow"]}.get
+	problems = policy.rule_problems([("A", "Sales Order", True, True)], infos.get, blockers)
+	assert any("a notification, a workflow would act on it" in p for p in problems)
+	assert (
+		policy.rule_problems([("A", "Sales Order", True, False)], infos.get, blockers) == []
+	)  # reading is fine
+	assert policy.rule_problems([("A", "Sales Order", True, True)], infos.get, lambda doctype: []) == []
+	assert policy.rule_problems([("A", "Sales Order", True, True)], infos.get) == []
+
+
+def test_drafting_is_possible_only_when_a_draft_rule_applies_to_one_of_the_roles():
+	table = policy.Policy(frozenset(), RULES)
+	assert policy.can_draft(table, {"Stock User"}) and policy.can_draft(table, {"Stock User", "X"})
+	assert not policy.can_draft(table, {"Sales User"}) and not policy.can_draft(table, set())
+	assert not policy.can_draft(policy.Policy(), {"Stock User"})
+
+
+def test_rules_of_several_roles_combine_as_a_union():
+	table = policy.Policy(frozenset(), (("A", "Sales Order", True, False), ("B", "Sales Order", True, True)))
+	assert policy.allows(table, {"A", "B"}, "Sales Order", "draft") and not policy.allows(
+		table, {"A"}, "Sales Order", "draft"
+	)
+
+
+def test_files_and_secrets_are_never_set_by_a_draft():
+	for fieldtype in (
+		"Attach",
+		"Attach Image",
+		"Password",
+		"Signature",
+		"Section Break",
+		"Table MultiSelect",
+		"Image",
+	):
+		assert fieldtype in policy.NO_DRAFT_FIELDTYPES
+	assert "Table" in policy.NO_DRAFT_FIELDTYPES and "Data" not in policy.NO_DRAFT_FIELDTYPES

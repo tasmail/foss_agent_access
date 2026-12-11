@@ -47,6 +47,7 @@ def run_tool(user, name, arguments):
 			policy.Policy(frozenset(ALL_ROLES), rules),
 			frozenset(frappe.get_roles()),
 			frozenset({"agent.read", "agent.draft"}),
+			"Integration Assistant",
 		)
 		result = tools.call(backend, name, arguments, access)
 	else:
