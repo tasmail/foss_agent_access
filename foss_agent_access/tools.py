@@ -9,6 +9,7 @@ marked as untrusted. A tool never raises to the caller except `ToolError`, whose
 import json
 
 from foss_agent_access import policy
+from foss_agent_access.reply import dumps
 
 MAX_ROWS = 50
 DEFAULT_ROWS = 20
@@ -214,7 +215,7 @@ def _hidden(info):
 
 def _size(data):
 	"""The real size in bytes of the JSON that is sent (UTF-8, not ASCII-escaped)."""
-	return len(json.dumps(data, default=str, ensure_ascii=False).encode())
+	return len(json.dumps(data, default=str, ensure_ascii=False).encode("utf-8", "replace"))
 
 
 def _shrink(row):
@@ -342,8 +343,6 @@ def call(backend, name, args):
 	except ToolError as error:
 		return {"content": [{"type": "text", "text": str(error)}], "isError": True}
 	return {
-		"content": [
-			{"type": "text", "text": json.dumps(data, default=str, separators=(",", ":"), ensure_ascii=False)}
-		],
+		"content": [{"type": "text", "text": dumps(data)}],
 		"isError": False,
 	}
