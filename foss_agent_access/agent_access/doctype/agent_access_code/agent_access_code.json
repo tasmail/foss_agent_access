@@ -1,0 +1,103 @@
+{
+ "actions": [],
+ "creation": "2026-12-11 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "code_hash",
+  "user",
+  "client_id",
+  "redirect_uri",
+  "code_challenge",
+  "resource",
+  "scope",
+  "expires",
+  "used",
+  "grant"
+ ],
+ "fields": [
+  {
+   "fieldname": "code_hash",
+   "fieldtype": "Data",
+   "label": "Code hash",
+   "length": 64,
+   "read_only": 1
+  },
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "label": "Client ID",
+   "length": 512,
+   "read_only": 1
+  },
+  {
+   "fieldname": "redirect_uri",
+   "fieldtype": "Small Text",
+   "label": "Redirect URI",
+   "read_only": 1
+  },
+  {
+   "fieldname": "code_challenge",
+   "fieldtype": "Data",
+   "label": "Code challenge",
+   "length": 128,
+   "read_only": 1
+  },
+  {
+   "fieldname": "resource",
+   "fieldtype": "Data",
+   "label": "Resource",
+   "length": 512,
+   "read_only": 1
+  },
+  {
+   "fieldname": "scope",
+   "fieldtype": "Data",
+   "label": "Scope",
+   "read_only": 1
+  },
+  {
+   "fieldname": "expires",
+   "fieldtype": "Float",
+   "label": "Expires (epoch seconds)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "used",
+   "fieldtype": "Check",
+   "label": "Used",
+   "default": "0",
+   "read_only": 1
+  },
+  {
+   "fieldname": "grant",
+   "fieldtype": "Data",
+   "label": "Grant",
+   "description": "The grant minted from this code.",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-11 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Agent Access",
+ "name": "Agent Access Code",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "Prompt"
+}

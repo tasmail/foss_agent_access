@@ -30,6 +30,14 @@ pythonpath = ["."]
 [tool.coverage.run]
 source = ["foss_agent_access"]
 branch = true
+# These files import Frappe at module level (decorators, models, the database), so they need a bench: they are thin
+# wrappers around the logic that the unit tests cover, and are exercised on a site (QA check 5a of the plan).
+omit = [
+	"foss_agent_access/api.py",
+	"foss_agent_access/mcp.py",
+	"foss_agent_access/store.py",
+	"foss_agent_access/agent_access/doctype/*/*.py",
+]
 
 [tool.coverage.report]
 fail_under = 90
