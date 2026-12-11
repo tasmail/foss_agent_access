@@ -59,6 +59,12 @@ def build_world():
 					{"fieldname": "item", "fieldtype": "Data", "label": "Item"},
 					{"fieldname": "qty", "fieldtype": "Int", "label": "Qty"},
 					{"fieldname": "child_pw", "fieldtype": "Password", "label": "Child secret"},
+					{
+						"fieldname": "child_conf",
+						"fieldtype": "Data",
+						"label": "Child confidential",
+						"permlevel": 1,
+					},
 				],
 			}
 		).insert()
@@ -141,7 +147,15 @@ def build_world():
 					"amount": amount,
 					"secret": f"top-secret-{amount}",
 					"confidential": f"for-managers-{amount}",
-					"items": [{"item": "A", "qty": 1, "child_pw": "child-secret"}, {"item": "B", "qty": 2}],
+					"items": [
+						{
+							"item": "A",
+							"qty": 1,
+							"child_pw": "child-secret",
+							"child_conf": "child-for-managers",
+						},
+						{"item": "B", "qty": 2},
+					],
 				}
 			).insert()
 			frappe.db.set_value("Faa Order", doc.name, "owner", USERS[owner][0], update_modified=False)
