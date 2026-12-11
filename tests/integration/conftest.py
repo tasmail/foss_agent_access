@@ -44,7 +44,7 @@ def build_world():
 				"fields": [
 					{"fieldname": "title", "fieldtype": "Data", "label": "Title", "unique": 1, "reqd": 1}
 				],
-				"permissions": [{"role": r, "read": 1} for r in ROLES],
+				"permissions": [{"role": r, "read": 1, "write": 0, "create": 0, "delete": 0} for r in ROLES],
 			}
 		).insert()
 	if not frappe.db.exists("DocType", "Faa Secret"):
@@ -59,7 +59,7 @@ def build_world():
 					{"fieldname": "title", "fieldtype": "Data", "label": "Title", "unique": 1, "reqd": 1},
 					{"fieldname": "note", "fieldtype": "Data", "label": "Note"},
 				],
-				"permissions": [{"role": "System Manager", "read": 1, "write": 1, "create": 1}],
+				"permissions": [{"role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 0}],
 			}
 		).insert()
 	if not frappe.db.exists("Faa Secret", "L1"):
@@ -129,15 +129,17 @@ def build_world():
 					{"fieldname": "user_link", "fieldtype": "Link", "label": "User link", "options": "User"},
 				],
 				"permissions": [
-					{"role": "Faa User", "read": 1, "write": 1, "create": 1, "submit": 1},
+					{"role": "Faa User", "read": 1, "write": 1, "create": 1, "delete": 0, "submit": 1},
 					{
 						"role": "Faa Owner",
 						"read": 1,
 						"write": 1,
+						"create": 0,
+						"delete": 0,
 						"if_owner": 1,
 					},  # may write what she owns, may not create
-					{"role": "Faa Manager", "read": 1, "write": 1, "create": 1},
-					{"role": "Faa Manager", "read": 1, "permlevel": 1},
+					{"role": "Faa Manager", "read": 1, "write": 1, "create": 1, "delete": 0},
+					{"role": "Faa Manager", "read": 1, "write": 0, "create": 0, "delete": 0, "permlevel": 1},
 				],
 			}
 		).insert()
