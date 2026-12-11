@@ -126,7 +126,7 @@ def find_client(client_id, store):
 	if not row:
 		return None
 	return Client(
-		client_id,
+		row["client_id"],
 		row["name"],
 		tuple(row["redirect_uris"]),
 		bool(row["loopback"]),

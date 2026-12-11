@@ -46,7 +46,11 @@ def test_there_is_no_introspection_userinfo_or_registration_route():
 def test_the_consent_post_never_runs_for_a_bearer_request_and_needs_a_csrf_token():
 	source = (PACKAGE / "api.py").read_text()
 	body = source[source.index("def consent") : source.index("def token")]
-	assert 'frappe.get_request_header("Authorization")' in body and 'get("csrf_token")' in body
+	assert "oauth.consent_allowed(" in body
+	assert (
+		'frappe.get_request_header("Authorization")' in body
+		and 'frappe.session.data.get("csrf_token")' in body
+	)
 	assert (
 		"allow_guest" not in source[source.index("@frappe.whitelist(methods=") : source.index("def consent")]
 	)

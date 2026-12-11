@@ -53,6 +53,10 @@ def authenticate():
 	base = active_address(store.get_settings())
 	grant = oauth.authenticate(token, store, base) if base else None
 	if grant:
+		# Frappe's own `validate_auth` also does this for a user changed by a hook (recent 15.x); older 15.x does not.
+		check_ip = getattr(frappe.auth, "validate_ip_address", None)
+		if check_ip:
+			check_ip(grant["user"])
 		form_dict = frappe.local.form_dict
 		frappe.set_user(grant["user"])
 		frappe.local.form_dict = form_dict

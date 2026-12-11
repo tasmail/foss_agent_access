@@ -1,12 +1,17 @@
 """The database and cache behind the OAuth layer: the only module besides the DocType controllers that touches Frappe.
 
-It needs a bench, so unit tests replace it with `tests/fakes.py`; the SQL here is kept to single statements whose
-effect is easy to read. Time values are epoch seconds (Float fields).
+It needs a bench to run for real; unit tests replace it with `tests/fakes.py` for the logic, and run this module against a
+recorder of `frappe.db` (`tests/test_store.py`) to pin the SQL guards. The SQL is kept to single statements whose effect
+is easy to read. Time values are epoch seconds (Float fields).
+
+A lost race is reported to the caller as `False`, never raised: MariaDB 11.6 and later with snapshot isolation answers a
+write to a row changed after the snapshot with an error that Frappe raises as `QueryDeadlockError`; the transaction is
+then rolled back so that the caller's next statement sees the winner's row.
 """
 
 import frappe
 
-from foss_agent_access.config import Settings
+from foss_agent_access.config import RETIRED_ENTRY, RETIRED_KEEP, Settings
 
 GRANT = "Agent Access Grant"
 CODE = "Agent Access Code"
@@ -51,7 +56,9 @@ class FrappeStore:
 		return Settings(bool(enabled), address or "")
 
 	def get_admin_client(self, client_id):
-		row = frappe.db.get_value(CLIENT, client_id, ["display_name", "loopback", "owner"], as_dict=True)
+		row = frappe.db.get_value(
+			CLIENT, client_id, ["name", "display_name", "loopback", "owner"], as_dict=True
+		)
 		if not row:
 			return None
 		uris = frappe.db.sql_list(
@@ -59,6 +66,7 @@ class FrappeStore:
 			(client_id, CLIENT),
 		)
 		return {
+			"client_id": row.name,
 			"name": row.display_name,
 			"loopback": bool(row.loopback),
 			"redirect_uris": uris,
@@ -76,10 +84,14 @@ class FrappeStore:
 		frappe.cache.set_value(PENDING_PREFIX + request_id, data, expires_in_sec=ttl)
 
 	def pop_pending(self, request_id):
+		"""Take the request out of the cache; of two concurrent calls only the one whose delete removed the key gets it."""
 		key = PENDING_PREFIX + request_id
 		data = frappe.cache.get_value(key, expires=True)
-		frappe.cache.delete_value(key)
-		return data
+		if data is None:
+			return None
+		full_key = frappe.cache.make_key(key)
+		frappe.local.cache.pop(full_key, None)
+		return data if frappe.cache.delete(full_key) == 1 else None
 
 	# --- codes ---
 
@@ -93,7 +105,11 @@ class FrappeStore:
 
 	def claim_code(self, ident):
 		"""Mark the code used; True only for the one caller that changed it (single use, also under concurrency)."""
-		frappe.db.sql(f"update `tab{CODE}` set used = 1 where name = %s and used = 0", ident)
+		try:
+			frappe.db.sql(f"update `tab{CODE}` set used = 1 where name = %s and used = 0", ident)
+		except frappe.QueryDeadlockError:
+			frappe.db.rollback()
+			return False
 		return frappe.db._cursor.rowcount == 1
 
 	def set_code_grant(self, ident, grant_name):
@@ -113,12 +129,25 @@ class FrappeStore:
 
 	def rotate_refresh(self, grant_name, old_hash, access_hash, access_expires, refresh_hash, now):
 		"""Replace the refresh token only if `old_hash` is still the current one (compare and swap)."""
-		frappe.db.sql(
-			f"update `tab{GRANT}` set access_token_hash = %s, access_expires = %s, refresh_token_hash = %s, last_used = %s,"
-			" retired_refresh_hashes = concat(coalesce(retired_refresh_hashes, ''), %s)"
-			" where name = %s and revoked = 0 and refresh_token_hash = %s",
-			(access_hash, access_expires, refresh_hash, now, old_hash + "\n", grant_name, old_hash),
-		)
+		try:
+			frappe.db.sql(
+				f"update `tab{GRANT}` set access_token_hash = %s, access_expires = %s, refresh_token_hash = %s, last_used = %s,"
+				" retired_refresh_hashes = right(concat(coalesce(retired_refresh_hashes, ''), %s), %s)"
+				" where name = %s and revoked = 0 and refresh_token_hash = %s",
+				(
+					access_hash,
+					access_expires,
+					refresh_hash,
+					now,
+					old_hash + "\n",
+					RETIRED_KEEP * RETIRED_ENTRY,
+					grant_name,
+					old_hash,
+				),
+			)
+		except frappe.QueryDeadlockError:
+			frappe.db.rollback()
+			return False
 		return frappe.db._cursor.rowcount == 1
 
 	def revoke_grant(self, grant_name):

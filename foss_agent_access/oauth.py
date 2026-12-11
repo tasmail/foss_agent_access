@@ -67,6 +67,20 @@ def _redirect_error(base, redirect_uri, state, code, description, status=302):
 	return redirect(add_query(redirect_uri, query), status)
 
 
+def consent_allowed(authorization_header, csrf_token):
+	"""Whether the consent POST may proceed: a browser session that holds a CSRF token and no `Authorization` header.
+
+	Frappe skips its own CSRF check when the session holds no token, and a bearer or API-key request has no session token,
+	so both are refused here."""
+	return not authorization_header and bool(csrf_token)
+
+
+def retire(existing, old_hash):
+	"""Add a used refresh hash to the grant's remembered list, keeping the last `RETIRED_KEEP` (newline separated)."""
+	entries = [entry for entry in (existing or "").split("\n") if entry] + [old_hash]
+	return "".join(entry + "\n" for entry in entries[-config.RETIRED_KEEP :])
+
+
 # --- authorize and consent ---------------------------------------------------------------------------------------
 
 
@@ -101,6 +115,10 @@ def begin_authorization(params, user, store, now=None):
 	scopes = flat.get("scope", config.DEFAULT_SCOPE).split(" ")
 	if not scopes or not set(scopes) <= set(config.SCOPES) or len(set(scopes)) != len(scopes):
 		return refuse("invalid_scope", "Unknown or repeated scope")
+	if "none" in flat.get("prompt", "").split(" "):
+		return refuse(
+			"login_required" if user in (None, "", "Guest") else "consent_required", "Consent is always asked"
+		)
 	if user in (None, "", "Guest"):
 		return NeedLogin()
 	request_id = tokens.new_id()

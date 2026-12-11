@@ -44,7 +44,9 @@ class AuthenticationError(Exception):
 	pass
 
 
-def install(monkeypatch, store, path=MCP, header=None, form=None, cookie_user="Guest", override=None):
+def install(
+	monkeypatch, store, path=MCP, header=None, form=None, cookie_user="Guest", override=None, restricted=()
+):
 	"""A fake `frappe` for one request. `set_user` resets `form_dict` as the real one does."""
 	environ = {"HTTP_AUTHORIZATION": header} if header is not None else {}
 	frappe = types.ModuleType("frappe")
@@ -59,6 +61,14 @@ def install(monkeypatch, store, path=MCP, header=None, form=None, cookie_user="G
 		"HTTP_" + name.upper().replace("-", "_"), default
 	)
 	frappe.override_whitelisted_method = lambda method: override or method
+	frappe.ip_checks = []
+
+	def validate_ip_address(user):
+		frappe.ip_checks.append(user)
+		if user in restricted:
+			raise AuthenticationError
+
+	frappe.auth = types.SimpleNamespace(validate_ip_address=validate_ip_address)
 
 	def set_user(username):
 		frappe.local.session.user = username
@@ -242,3 +252,22 @@ def test_parse_bearer_reads_the_header_as_frappe_does():
 	assert auth.parse_bearer("Bearer abc") == "abc" and auth.parse_bearer("BEARER abc") == "abc"
 	for header in ("Bearer", "Bearer  abc", "Bearer a b", "Basic abc", "abc", "", None):
 		assert auth.parse_bearer(header) is None
+
+
+def test_the_users_ip_restriction_is_checked_before_the_user_is_logged_in(monkeypatch, live):
+	store, token = live
+	frappe = install(monkeypatch, store, header=f"Bearer {token}")
+	run_hooks(frappe)
+	assert frappe.ip_checks == [USER] and frappe.local.session.user == USER
+	frappe = install(monkeypatch, store, header=f"Bearer {token}", restricted=(USER,))
+	with pytest.raises(AuthenticationError):
+		run_hooks(frappe)
+	assert frappe.local.session.user == "Guest" and auth.GRANT_FLAG not in frappe.local.flags
+
+
+def test_a_frappe_without_the_ip_check_function_still_logs_the_user_in(monkeypatch, live):
+	store, token = live
+	frappe = install(monkeypatch, store, header=f"Bearer {token}")
+	del frappe.auth.validate_ip_address
+	run_hooks(frappe)
+	assert frappe.local.session.user == USER

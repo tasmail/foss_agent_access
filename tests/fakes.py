@@ -1,6 +1,7 @@
 """An in-memory stand-in for `foss_agent_access.store.FrappeStore`, so the logic runs without a bench."""
 
 from foss_agent_access.config import Settings
+from foss_agent_access.oauth import retire
 
 
 class FakeStore:
@@ -17,7 +18,12 @@ class FakeStore:
 		return self.settings
 
 	def get_admin_client(self, client_id):
-		return self.admin_clients.get(client_id)
+		"""Like MariaDB: the lookup ignores case and trailing spaces, and the row carries its stored name."""
+		wanted = client_id.rstrip(" ").casefold()
+		for stored, row in self.admin_clients.items():
+			if stored.casefold() == wanted:
+				return {**row, "client_id": stored}
+		return None
 
 	def admin_redirect_uris(self):
 		return [uri for row in self.admin_clients.values() for uri in row["redirect_uris"]]
@@ -70,7 +76,7 @@ class FakeStore:
 			access_expires=access_expires,
 			refresh_token_hash=refresh_hash,
 			last_used=now,
-			retired_refresh_hashes=row["retired_refresh_hashes"] + old_hash + "\n",
+			retired_refresh_hashes=retire(row["retired_refresh_hashes"], old_hash),
 		)
 		return True
 

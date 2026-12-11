@@ -25,11 +25,30 @@ The skeleton is work package A1; everything else in the plan is not built.
 - Access tokens live one hour. A refresh token is rotated at every use; the grant ends 30 days after it was made (absolute)
   or after 7 days without a refresh. Using a refresh token that is not the current one revokes the grant. There is no grace
   window for a retried refresh: a client that lost the response has to connect again.
-- A refresh or a call fails (and a refresh revokes the grant) when the user is disabled or the client is no longer known.
+- A refresh of a disabled user is refused and revokes the grant; a call with a token of a disabled user is refused. When the
+  client is no longer known (a pinned entry dropped, an administrator's client deleted) every call is refused, a refresh
+  answers `invalid_request`, and deleting an administrator's client also revokes its grants.
+- Only the last 64 used refresh tokens of a grant are remembered for reuse detection. An older one is still refused (only the
+  current token is accepted) but no longer revokes the grant.
+- A client that attaches our access token to every request as a default bearer header breaks on the other routes of the site:
+  Frappe answers 401 there (and may clear the session cookie), by design of the confinement.
+- `prompt=none` is answered with `login_required` or `consent_required`: consent is always asked.
 - The consent page is a minimal placeholder (English only); the designed page comes with a later work package.
 - Pending consent requests live 10 minutes in the cache; a consent POST needs the logged-in browser session, its CSRF token
   and the request id, and is refused when the request carries an `Authorization` header.
-- Not covered by CI: the files that import Frappe (`api.py`, `mcp.py`, `store.py`, the DocType controllers) need a bench.
+- `last_used` of a grant means "last issued or refreshed", not "last call".
+
+## QA pass required before any deploy
+
+CI has no bench. The files that import Frappe (`api.py`, `mcp.py`, the DocType controllers, the hooks wiring) are not run by
+CI, and `store.py` is tested only against a recorder of the database, so the following must be checked on a site first:
+
+- two concurrent redemptions of one code: one succeeds, the other gets `invalid_grant`, and the grant is revoked;
+- two concurrent refreshes with the same token: the same outcome;
+- a consent POST with a cookie session and no CSRF token answers 403; with an `Authorization` header it answers 403;
+- `frappe.db._cursor.rowcount` after an `UPDATE` is the number of changed rows on the database in use;
+- the DocType JSON imports on `migrate`, and `Prompt` naming accepts a preset name;
+- the user's IP restriction applies to a token login (`restrict_ip`).
 
 ## Licence and attribution
 

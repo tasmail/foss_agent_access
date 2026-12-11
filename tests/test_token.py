@@ -343,6 +343,14 @@ def test_a_client_removed_from_the_site_cannot_refresh_or_authenticate():
 	assert oauth.authenticate(first["access_token"], store, BASE, NOW) is None
 
 
+def test_the_client_lookup_uses_the_stored_id_for_the_grant():
+	store = make_store()
+	code, verifier, _ = get_code(store, client_id=CLIENT_ID.upper().replace("AAC_", "aac_"))
+	data = body(redeem(store, code, verifier, client_id=CLIENT_ID.upper().replace("AAC_", "aac_")))
+	assert store.grants[tokens.parse(data["access_token"], tokens.ACCESS)]["client_id"] == CLIENT_ID
+	assert oauth.token(refresh_form(data["refresh_token"]), store, NOW).status == 200
+
+
 def test_a_pinned_entry_dropped_from_the_code_stops_working_at_once(monkeypatch):
 	entry = {
 		"name": "Known One",
@@ -461,3 +469,40 @@ def test_the_ttl_constants_are_the_decided_ones():
 		30 * 86400,
 		7 * 86400,
 	)
+
+
+def test_the_list_of_used_refresh_hashes_stays_bounded_and_old_reuse_is_still_refused():
+	store = make_store()
+	first = connect(store)
+	ident = tokens.parse(first["access_token"], tokens.ACCESS)
+	current, now = first, NOW
+	for _ in range(config.RETIRED_KEEP + 20):
+		now += 60
+		current = body(oauth.token(refresh_form(current["refresh_token"]), store, now))
+	retired = store.grants[ident]["retired_refresh_hashes"]
+	assert len(retired) == config.RETIRED_KEEP * config.RETIRED_ENTRY and retired.endswith("\n")
+	assert tokens.digest(first["refresh_token"]) not in retired
+	assert_error(oauth.token(refresh_form(first["refresh_token"]), store, now), "invalid_grant")
+	assert oauth.authenticate(
+		current["access_token"], store, BASE, now
+	)  # too old to count as reuse, but never accepted
+	recent = tokens.digest(
+		body(oauth.token(refresh_form(current["refresh_token"]), store, now + 1))["refresh_token"]
+	)
+	assert recent not in retired
+
+
+def test_the_most_recent_used_hashes_are_the_ones_kept():
+	hashes = [tokens.digest(str(i)) for i in range(config.RETIRED_KEEP + 5)]
+	kept = ""
+	for value in hashes:
+		kept = oauth.retire(kept, value)
+	assert kept.split("\n")[:-1] == hashes[-config.RETIRED_KEEP :]
+	assert oauth.retire(None, hashes[0]) == hashes[0] + "\n"
+
+
+def test_the_consent_post_needs_a_session_csrf_token_and_no_authorization_header():
+	assert oauth.consent_allowed(None, "token") and oauth.consent_allowed("", "token")
+	assert not oauth.consent_allowed("Bearer x", "token")
+	assert not oauth.consent_allowed(None, None) and not oauth.consent_allowed(None, "")
+	assert not oauth.consent_allowed("Bearer x", None)

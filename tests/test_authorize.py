@@ -61,7 +61,7 @@ def test_a_valid_request_waits_for_consent_and_is_remembered_for_the_user():
 def test_consent_is_asked_every_time_whatever_the_user_did_before():
 	store = make_store()
 	first, _ = begin(store)
-	second, _ = begin(store, prompt="none", skip_authorization="1")
+	second, _ = begin(store, prompt="consent", skip_authorization="1")
 	assert isinstance(first, oauth.Consent) and isinstance(second, oauth.Consent)
 	assert first.request_id != second.request_id
 
@@ -224,3 +224,23 @@ def test_error_redirects_keep_the_state_and_an_existing_query():
 	assert query_of(reply)["state"] == "a b&c"
 	params = q_all(authorize_params(CHALLENGE, response_type="token", state=None))
 	assert "state" not in query_of(oauth.begin_authorization(params, USER, store, NOW))
+
+
+def test_prompt_none_never_shows_the_consent_page():
+	reply, store = begin(prompt="none")
+	assert_redirect_error(reply, "consent_required")
+	reply, store = begin(user="Guest", prompt="login none")
+	assert_redirect_error(reply, "login_required")
+	assert not store.pending
+	assert isinstance(begin(prompt="consent")[0], oauth.Consent)
+	assert isinstance(begin(prompt="nonexistent")[0], oauth.Consent)
+
+
+def test_the_stored_name_of_a_client_is_used_after_the_lookup():
+	store = make_store()
+	# MariaDB matches the id ignoring case, so the lookup answers for a differently written id
+	consent = oauth.begin_authorization(
+		q_all(authorize_params(CHALLENGE, client_id=CLIENT_ID.replace("test", "TEST"))), USER, store, NOW
+	)
+	assert isinstance(consent, oauth.Consent) and consent.client.client_id == CLIENT_ID
+	assert store.pending[consent.request_id]["client_id"] == CLIENT_ID

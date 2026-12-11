@@ -49,7 +49,9 @@ def consent():
 	Frappe skips its CSRF check when the session holds no token, so a session without one is refused here; the
 	`request_id` that only the consent page of this session holds is a second guard.
 	"""
-	if frappe.get_request_header("Authorization") or not frappe.session.data.get("csrf_token"):
+	if not oauth.consent_allowed(
+		frappe.get_request_header("Authorization"), frappe.session.data.get("csrf_token")
+	):
 		return to_response(forbidden())
 	form = frappe.request.form.to_dict(flat=False)
 	return to_response(oauth.decide(form, frappe.session.user, FrappeStore()))
