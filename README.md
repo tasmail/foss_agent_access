@@ -115,4 +115,12 @@ ruff check . && ruff format --check .
 pytest --cov
 ```
 
+The files that import Frappe (the permission-aware backend, the store, the DocTypes) are tested in a second CI job on a real
+bench (Frappe 15, MariaDB, Redis, Python 3.11): `tests/integration` creates its own document types, roles and users
+(`Faa ...`) and calls the real backend as different users: a user permission, an `if_owner` rule, a permlevel field, Password
+fields and child tables, and the OAuth store: the whole flow, two concurrent redemptions of one code and two concurrent refreshes,
+the switch-off revoke, the DocType import, `Prompt` naming and `rowcount`. To run them on your own bench:
+`FAA_SITE=<site> FAA_SITES_PATH=<bench>/sites python -m pytest apps/foss_agent_access/tests/integration` from the `sites`
+folder (a throwaway site only: the tests insert documents and commit).
+
 The rules for contributors are in `AGENTS.md`.
