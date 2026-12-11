@@ -270,4 +270,4 @@ def _dispatch(method, params, version, context):
 		if not isinstance(name, str) or name not in tools.HANDLERS or not isinstance(arguments, dict):
 			raise McpError(INVALID_PARAMS, "tools/call needs the name of a tool and an object of arguments")
 		return tools.call(context.backend, name, arguments)
-	raise McpError(METHOD_NOT_FOUND, "Unknown MCP method", 404)
+	raise McpError(METHOD_NOT_FOUND, "Unknown MCP method", 200)

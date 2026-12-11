@@ -52,9 +52,19 @@ def info(name="Sales Order", module="Selling", **extra):
 	return {"name": name, "module": module, "issingle": False, "istable": False, **extra}
 
 
+ADDED_AFTER_REVIEW = [
+	"Console Log",
+	"Route History",
+	"Personal Data Deletion Request",
+	"Personal Data Download Request",
+	"Web Form",
+	"Web Form Request",
+]
+
+
 def test_every_type_of_the_plan_denylist_is_closed():
-	assert set(PLAN_DENYLIST) == set(policy.DENYLIST)
-	for name in PLAN_DENYLIST:
+	assert set(PLAN_DENYLIST) | set(ADDED_AFTER_REVIEW) == set(policy.DENYLIST)
+	for name in PLAN_DENYLIST + ADDED_AFTER_REVIEW:
 		assert policy.denial(info(name)), name
 
 

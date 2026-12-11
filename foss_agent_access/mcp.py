@@ -13,7 +13,7 @@ from foss_agent_access.store import FrappeStore
 def handle():
 	store, flags = FrappeStore(), frappe.local.flags
 	settings, grant = store.get_settings(), flags.get(auth.GRANT_FLAG)
-	refusal = auth.mcp_gate(settings, grant, flags.get(auth.TOKEN_FLAG) is not None)
+	refusal = auth.mcp_gate(settings, grant, flags.get(auth.TOKEN_FLAG) is not None, frappe.session.user)
 	if refusal:
 		return to_response(refusal)
 	request = frappe.request

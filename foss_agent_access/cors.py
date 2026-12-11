@@ -6,8 +6,8 @@ The origins are the https origins of the registered redirect URIs. Credentials a
 
 from foss_agent_access import clients, config
 
-ALLOWED_HEADERS = "Authorization, Content-Type, MCP-Protocol-Version, Mcp-Session-Id"
-EXPOSED_HEADERS = "WWW-Authenticate, Mcp-Session-Id"
+ALLOWED_HEADERS = "Authorization, Content-Type, MCP-Protocol-Version, Mcp-Method, Mcp-Name"
+EXPOSED_HEADERS = "WWW-Authenticate"
 
 
 def is_our_path(path):

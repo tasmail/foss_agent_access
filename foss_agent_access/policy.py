@@ -48,6 +48,12 @@ DENYLIST = frozenset(
 		"Notification Log",
 		"Scheduled Job Type",
 		"Data Export",
+		"Console Log",
+		"Route History",
+		"Personal Data Deletion Request",
+		"Personal Data Download Request",
+		"Web Form",
+		"Web Form Request",
 	}
 )
 DENIED_PREFIXES = ("OAuth ", "Agent Access ")
