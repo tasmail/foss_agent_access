@@ -8,8 +8,8 @@ A2): the settings switch (off by default), the tables for clients, grants and co
 and clients an administrator adds, the metadata documents (RFC 9728, RFC 8414) with their well-known paths, the authorization
 endpoint with a minimal consent page, the token endpoint with refresh rotation and reuse detection, revocation, CORS for registered
 browser origins, and token confinement: our access token is accepted on the MCP endpoint path only, where the MCP endpoint (work package
-A3, below) serves read tools and a draft tool; the consent and "Connected assistants" pages are website pages (A5). Not built: the log
-and the request limits.
+A3, below) serves read tools and a draft tool; the consent and "Connected assistants" pages are website pages (A5). The log and the limits are in
+place (A6). Still missing: everything outside this repository (release, documentation, marketplace listing).
 
 The plan, the decisions and the work packages are in `docs/mcp/plan.md` of the infrastructure repository `tasmail/erpnext-infra`.
 The skeleton is work package A1; everything else in the plan is not built.
@@ -56,6 +56,18 @@ request or the grant belongs to, print every value escaped, and are never framed
 posts to a route with the same guard as the consent POST (a browser session with a CSRF token, no `Authorization` header) and
 revokes only the user's own grants. Removing the app revokes every grant (`before_uninstall`). The pages are not yet reachable
 from a menu: send the user the address.
+
+## Log and limits (work package A6)
+
+Every tool call writes one row to `Agent Access Log` (user, assistant, tool, type, record name, number of rows, the names of
+the filter fields, `ok`, `error` or `limited`, duration, client address): never the arguments, the filter values or the
+result. System Manager can read and delete rows; a daily job deletes rows older than the retention (a setting, 90 days by
+default). Our own counters in the cache, since Frappe's rate limiter keys only on the address or a form field: 60 tool calls a
+minute per user and assistant (429 with `Retry-After`), 5,000 returned rows a day per connection (a failed tool result), and
+120 requests a minute per guest route (authorize, token, revoke) for the whole site (429). Listing the tools and pinging are
+not calls. The numbers are constants in `config.py`.
+
+How to test it all on a site: `docs/qa-test.md`.
 
 ## OAuth layer: decisions worth knowing
 

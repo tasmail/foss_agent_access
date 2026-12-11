@@ -32,3 +32,6 @@ auth_hooks = ["foss_agent_access.auth.authenticate"]
 
 # Switching the module off revokes every grant (in the settings); removing the app revokes them too.
 before_uninstall = ["foss_agent_access.setup.before_uninstall"]
+
+# The activity log keeps 90 days by default (a setting).
+scheduler_events = {"daily": ["foss_agent_access.retention.clean"]}

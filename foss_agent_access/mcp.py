@@ -24,6 +24,9 @@ def handle():
 		lambda: clients.origins(store),
 		store.get_policy(),
 		frozenset(frappe.get_roles()),
+		store,
+		store.add_log,
+		frappe.local.request_ip,
 	)
 	return to_response(
 		mcp_protocol.serve(

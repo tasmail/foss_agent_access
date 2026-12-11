@@ -299,3 +299,46 @@ def test_the_grants_of_a_user_are_the_live_ones_only_with_numbers_converted(fake
 	assert grants[0]["last_used"] == 5.0 and grants[0]["refresh_expires"] == 0.0 and grants[0]["name"] == "g1"
 	args, kwargs = frappe.get_all_rows[0]
 	assert args == ("Agent Access Grant",) and kwargs["filters"] == {"user": "a@example.com", "revoked": 0}
+
+
+def test_a_counter_adds_in_the_cache_and_sets_its_expiry_once(fake):
+	frappe, store = fake
+	calls = []
+	frappe.cache.incrby = lambda key, amount: (
+		calls.append(("incrby", key, amount)) or sum(c[2] for c in calls if c[0] == "incrby")
+	)
+	frappe.cache.expire = lambda key, ttl: calls.append(("expire", key, ttl))
+	assert store.incr("k", 1, 120) == 1
+	assert store.incr("k", 1, 120) == 2
+	assert store.incr("k", 0, 120) == 2
+	assert [c[0] for c in calls].count("expire") == 1 and calls[1] == (
+		"expire",
+		b"site|agent_access_limit:k",
+		120,
+	)
+
+
+def test_log_rows_are_inserted_and_old_ones_deleted_by_age(fake):
+	frappe, store = fake
+	store.add_log({"user": "a", "tool": "t"})
+	assert frappe.inserted[-1] == {"doctype": "Agent Access Log", "user": "a", "tool": "t"}
+	frappe.db.singles = {"log_retention_days": 30}
+	assert store.get_retention_days() == 30
+	frappe.utils = types.SimpleNamespace(
+		add_days=lambda moment, days: ("cutoff", moment, days), now_datetime=lambda: "now"
+	)
+	store.delete_logs_older_than(30)
+	query, value = last_sql(frappe)
+	assert query == "delete from `tabAgent Access Log` where creation < %s" and value == (
+		"cutoff",
+		"now",
+		-30,
+	)
+
+
+def test_a_grant_read_from_the_database_carries_its_name(fake):
+	frappe, store = fake
+	frappe.db.values[("Agent Access Grant", "g9")] = Row(
+		revoked=0, access_expires="1", refresh_expires="2", last_used="3"
+	)
+	assert store.get_grant("g9")["name"] == "g9"

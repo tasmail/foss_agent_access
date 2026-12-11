@@ -5,7 +5,7 @@ import pytest
 
 from foss_agent_access import mcp_protocol as mcp
 from foss_agent_access.policy import Policy
-from tests.fakes import FakeBackend, doctype, field
+from tests.fakes import FakeBackend, FakeStore, doctype, field
 
 BASE = "https://erp.example.com"
 
@@ -29,14 +29,21 @@ BACKEND = FakeBackend([ORDER], rows={"Sales Order": [{"name": "SO-1", "customer"
 POLICY = Policy(frozenset({"Sales User"}), (("Sales User", "Sales Order", True, True),))
 
 
-def context(scope="agent.read", origins=(), policy=POLICY, roles=("Sales User",)):
+GRANT = {"name": "g1", "user": "a@example.com", "client_id": "aac_x"}
+LOGS, COUNTER = [], FakeStore()
+
+
+def context(scope="agent.read", origins=(), policy=POLICY, roles=("Sales User",), counter=None):
 	return mcp.McpContext(
 		BASE,
-		{"user": "a@example.com", "scope": scope},
+		{**GRANT, "scope": scope},
 		BACKEND,
 		lambda: set(origins),
 		policy,
 		frozenset(roles),
+		counter or COUNTER,
+		LOGS.append,
+		"203.0.113.9",
 	)
 
 
@@ -375,3 +382,99 @@ def test_the_tool_list_follows_the_scope():
 	read = [t["name"] for t in post(rpc("tools/list"))[1]["result"]["tools"]]
 	both = [t["name"] for t in post(rpc("tools/list"), scope="agent.draft")[1]["result"]["tools"]]
 	assert "create_draft" not in read and "create_draft" in both
+
+
+def policy_none():
+	return Policy()
+
+
+def fresh():
+	LOGS.clear()
+	return FakeStore()
+
+
+def call(counter, name="list_documents", arguments=None, scope="agent.read", **kw):
+	arguments = (
+		{"doctype": "Sales Order", "fields": ["name"], "filters": [["customer", "=", "SECRET-VALUE"]]}
+		if arguments is None
+		else arguments
+	)
+	message = json.dumps(rpc("tools/call", {"name": name, "arguments": arguments})).encode()
+	request = mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json")
+	reply = mcp.serve(request, context(scope, counter=counter, **kw))
+	return reply, json.loads(reply.body)
+
+
+def test_every_tool_call_writes_one_log_row_without_arguments_or_results():
+	counter = fresh()
+	call(counter)
+	call(counter, arguments={"doctype": "User"})
+	assert len(LOGS) == 2
+	ok, failed = LOGS
+	assert (ok["user"], ok["client_id"], ok["tool"], ok["result"], ok["document_type"]) == (
+		"a@example.com",
+		"aac_x",
+		"list_documents",
+		"ok",
+		"Sales Order",
+	)
+	assert ok["row_count"] == 1 and ok["filter_fields"] == "customer" and ok["client_ip"] == "203.0.113.9"
+	assert failed["result"] == "error" and failed["row_count"] == 0
+	assert "SECRET-VALUE" not in json.dumps(LOGS) and "SO-1" not in json.dumps(LOGS)
+
+
+def test_listing_and_pinging_are_not_calls():
+	counter = fresh()
+	post(rpc("tools/list"))
+	post(rpc("ping"))
+	assert LOGS == [] and counter.counters == {}
+
+
+def test_the_61st_call_of_a_minute_is_429_with_retry_after_and_runs_nothing():
+	counter = fresh()
+	for _ in range(60):
+		assert call(counter)[0].status == 200
+	before = len(BACKEND.calls)
+	reply, body = call(counter)
+	assert (
+		reply.status == 429
+		and int(reply.headers["Retry-After"]) >= 1
+		and body["error"]["code"] == mcp.INVALID_REQUEST
+	)
+	assert len(BACKEND.calls) == before
+	assert LOGS[-1]["result"] == "limited" and LOGS[-1]["tool"] == "list_documents"
+
+
+def test_the_daily_row_budget_ends_calls_that_return_rows_with_a_readable_result():
+	counter = fresh()
+	assert call(counter)[1]["result"]["isError"] is False
+	day = int(__import__("time").time() // 86400)
+	counter.counters[f"rows:g1:{day}"] = 5000
+	reply, body = call(counter)
+	assert (
+		reply.status == 200
+		and body["result"]["isError"] is True
+		and "daily limit" in body["result"]["content"][0]["text"]
+	)
+	assert LOGS[-1]["result"] == "limited"
+	counter.counters[f"rows:g1:{day}"] = 4999
+	assert call(counter)[1]["result"]["isError"] is False  # the last row is still allowed
+	assert counter.counters[f"rows:g1:{day}"] == 5000
+
+
+def test_rows_are_counted_after_a_successful_call_only():
+	counter = fresh()
+	day = int(__import__("time").time() // 86400)
+	call(counter)
+	assert counter.counters[f"rows:g1:{day}"] == 1
+	call(counter, arguments={"doctype": "User"})
+	assert counter.counters[f"rows:g1:{day}"] == 1
+
+
+def test_an_exhausted_row_budget_does_not_stop_a_draft_which_returns_no_rows():
+	counter = fresh()
+	day = int(__import__("time").time() // 86400)
+	counter.counters[f"rows:g1:{day}"] = 5000
+	values = {"doctype": "Sales Order", "values": {"customer": "C"}}
+	reply, body = call(counter, "create_draft", values, scope="agent.read agent.draft")
+	assert reply.status == 200 and body["result"]["isError"] is False and LOGS[-1]["result"] == "ok"

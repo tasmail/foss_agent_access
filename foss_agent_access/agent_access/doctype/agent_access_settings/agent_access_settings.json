@@ -7,7 +7,8 @@
   "enabled",
   "public_address",
   "connect_roles",
-  "rules"
+  "rules",
+  "log_retention_days"
  ],
  "fields": [
   {
@@ -36,6 +37,13 @@
    "label": "What assistants may open",
    "options": "Agent Access Rule",
    "description": "By role and document type: read, and drafts for submittable types. Nothing is open unless a rule allows it. Some types are never open."
+  },
+  {
+   "fieldname": "log_retention_days",
+   "fieldtype": "Int",
+   "label": "Keep the activity log for (days)",
+   "default": "90",
+   "description": "Log rows older than this are deleted every day. The log keeps no arguments and no results."
   }
  ],
  "links": [],

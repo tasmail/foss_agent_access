@@ -15,7 +15,7 @@ without Frappe. Rules that every function keeps:
 import time
 from dataclasses import dataclass
 
-from foss_agent_access import config, tokens
+from foss_agent_access import config, limits, tokens
 from foss_agent_access.clients import Client, find_client, redirect_allowed
 from foss_agent_access.metadata import active_address, resource_url
 from foss_agent_access.reply import add_query, forbidden, json_reply, redirect
@@ -39,6 +39,12 @@ class Consent:
 	redirect_uri: str
 	scopes: tuple
 	user: str
+
+
+def too_many():
+	reply = error("temporarily_unavailable", "Too many requests; try again in a minute", 429)
+	reply.headers["Retry-After"] = "60"
+	return reply
 
 
 def error(code, description, status=400):
@@ -90,6 +96,8 @@ def begin_authorization(params, user, store, now=None):
 	base = active_address(store.get_settings())
 	if base is None:
 		return forbidden()
+	if limits.guest_limited(store, "authorize", now):
+		return too_many()
 	flat = _flatten(params)
 	if flat is None or len(flat.get("state", "")) > MAX_STATE:
 		return error("invalid_request", "A parameter is repeated, not text, or too long")
@@ -216,6 +224,8 @@ def token(form, store, now=None):
 	base = active_address(store.get_settings())
 	if base is None:
 		return forbidden()
+	if limits.guest_limited(store, "token", now):
+		return too_many()
 	flat = _flatten(form)
 	if flat is None:
 		return error("invalid_request", "A parameter is repeated, not text, or too long")
@@ -327,6 +337,8 @@ def revoke(form, store):
 	"""RFC 7009: whoever holds a token of a grant can end it; the answer is 200 whatever the token was."""
 	if active_address(store.get_settings()) is None:
 		return forbidden()
+	if limits.guest_limited(store, "revoke", time.time()):
+		return too_many()
 	flat = _flatten(form)
 	presented = (flat or {}).get("token")
 	for kind, hash_field in ((tokens.ACCESS, "access_token_hash"), (tokens.REFRESH, "refresh_token_hash")):

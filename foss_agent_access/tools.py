@@ -391,13 +391,41 @@ def definitions(scopes):
 	]
 
 
-def call(backend, name, args, access):
-	"""Run a tool; returns an MCP tool result. A `ToolError` is a failed tool result the assistant can read."""
+def summary(name, args, data):
+	"""What the log may keep of a call: the type, the record name, how many rows came back and the names (never the
+	values) of the filter fields. Never the arguments or the result."""
+	args = args if isinstance(args, dict) else {}
+	doctype = args.get("doctype")
+	filters = args.get("filters")
+	if isinstance(filters, dict):
+		fields = list(filters)
+	elif isinstance(filters, list):
+		fields = [f[0] for f in filters if isinstance(f, (list, tuple)) and f]
+	else:
+		fields = []
+	data = data or {}
+	record = data.get("name") or (args.get("name") if name == "get_document" else None)
+	rows = len(data["rows"]) if "rows" in data else 1 if name == "get_document" and data else 0
+	return {
+		"document_type": doctype[:140] if isinstance(doctype, str) else None,
+		"record_name": record[:140] if isinstance(record, str) else None,
+		"row_count": rows,
+		"filter_fields": ", ".join(str(f)[:140] for f in fields[:MAX_FILTERS]),
+	}
+
+
+def run(backend, name, args, access):
+	"""Run a tool: the MCP tool result and the log summary. A `ToolError` is a failed result the assistant can read."""
 	try:
 		data = HANDLERS[name](backend, args, access)
 	except ToolError as error:
-		return {"content": [{"type": "text", "text": str(error)}], "isError": True}
-	return {
+		return {"content": [{"type": "text", "text": str(error)}], "isError": True}, summary(name, args, None)
+	result = {
 		"content": [{"type": "text", "text": json.dumps(data, default=str, separators=(",", ":"))}],
 		"isError": False,
 	}
+	return result, summary(name, args, data)
+
+
+def call(backend, name, args, access):
+	return run(backend, name, args, access)[0]

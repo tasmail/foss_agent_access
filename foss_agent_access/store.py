@@ -18,7 +18,9 @@ GRANT = "Agent Access Grant"
 CODE = "Agent Access Code"
 CLIENT = "Agent Access Client"
 SETTINGS = "Agent Access Settings"
+LOG = "Agent Access Log"
 PENDING_PREFIX = "agent_access_consent:"
+COUNTER_PREFIX = "agent_access_limit:"
 CODE_KEEP = (
 	24 * 60 * 60
 )  # used and expired codes are kept a day, so that a replayed code still finds its grant
@@ -130,7 +132,7 @@ class FrappeStore:
 		if not row:
 			return None
 		numbers = {key: float(row[key] or 0) for key in ("access_expires", "refresh_expires", "last_used")}
-		return {**row, **numbers, "revoked": bool(row.revoked)}
+		return {**row, **numbers, "revoked": bool(row.revoked), "name": grant_name}
 
 	def rotate_refresh(self, grant_name, old_hash, access_hash, access_expires, refresh_hash, now):
 		"""Replace the refresh token only if `old_hash` is still the current one (compare and swap)."""
@@ -188,6 +190,26 @@ class FrappeStore:
 			frozenset(roles),
 			tuple((role, doctype, bool(read), bool(draft)) for role, doctype, read, draft in rows),
 		)
+
+	# --- counters and the activity log ---
+
+	def incr(self, key, amount, ttl):
+		"""Add to a counter in the cache and return its value; the first write sets the expiry."""
+		full_key = frappe.cache.make_key(COUNTER_PREFIX + key)
+		value = int(frappe.cache.incrby(full_key, amount))
+		if value == amount:
+			frappe.cache.expire(full_key, ttl)
+		return value
+
+	def add_log(self, entry):
+		frappe.get_doc({"doctype": LOG, **entry}).insert(ignore_permissions=True)
+
+	def get_retention_days(self):
+		return frappe.db.get_single_value(SETTINGS, "log_retention_days")
+
+	def delete_logs_older_than(self, days):
+		cutoff = frappe.utils.add_days(frappe.utils.now_datetime(), -days)
+		frappe.db.sql(f"delete from `tab{LOG}` where creation < %s", cutoff)
 
 	def user_allowed(self, user):
 		"""The user is enabled and has a role the administrator lets connect assistants."""

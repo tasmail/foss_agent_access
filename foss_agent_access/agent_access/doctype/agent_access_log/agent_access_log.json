@@ -1,0 +1,105 @@
+{
+ "actions": [],
+ "creation": "2026-12-12 13:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "user",
+  "client_id",
+  "tool",
+  "document_type",
+  "record_name",
+  "row_count",
+  "filter_fields",
+  "result",
+  "duration_ms",
+  "client_ip"
+ ],
+ "fields": [
+  {
+   "fieldname": "user",
+   "fieldtype": "Link",
+   "label": "User",
+   "read_only": 1,
+   "options": "User",
+   "in_list_view": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "label": "Client ID",
+   "read_only": 1,
+   "length": 512
+  },
+  {
+   "fieldname": "tool",
+   "fieldtype": "Data",
+   "label": "Tool",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "document_type",
+   "fieldtype": "Data",
+   "label": "Document type",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "record_name",
+   "fieldtype": "Data",
+   "label": "Record name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "row_count",
+   "fieldtype": "Int",
+   "label": "Rows",
+   "read_only": 1
+  },
+  {
+   "fieldname": "filter_fields",
+   "fieldtype": "Small Text",
+   "label": "Filter fields",
+   "read_only": 1,
+   "description": "Field names only, never the values."
+  },
+  {
+   "fieldname": "result",
+   "fieldtype": "Data",
+   "label": "Result",
+   "read_only": 1,
+   "in_list_view": 1,
+   "description": "ok, error or limited."
+  },
+  {
+   "fieldname": "duration_ms",
+   "fieldtype": "Int",
+   "label": "Duration (ms)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "client_ip",
+   "fieldtype": "Data",
+   "label": "Client address",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-12 13:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Agent Access",
+ "name": "Agent Access Log",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "delete": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

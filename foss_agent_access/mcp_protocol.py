@@ -10,9 +10,10 @@ result, never an unhandled exception.
 import base64
 import binascii
 import json
+import time
 from dataclasses import dataclass
 
-from foss_agent_access import __version__, config, metadata, policy, tools
+from foss_agent_access import __version__, audit, config, limits, metadata, policy, tools
 from foss_agent_access.reply import NO_STORE, Reply, json_reply
 
 LATEST = "2026-07-28"
@@ -63,6 +64,9 @@ class McpContext:
 	allowed_origins: object  # a callable returning a set, asked only when an Origin header is present
 	policy: object = None  # `policy.Policy`; none means nothing is allowed
 	roles: frozenset = frozenset()
+	counter: object = None  # `incr(key, amount, ttl)`: see `limits.py`
+	log: object = None  # called with a log row
+	ip: str = ""
 
 
 @dataclass
@@ -238,6 +242,34 @@ def require_scope(context, scope):
 		)
 
 
+def _call_tool(context, name, arguments, access):
+	"""Run a tool inside the limits and write its log row."""
+	started, now = time.monotonic(), time.time()
+	grant, counter = context.grant, context.counter
+	try:
+		limits.check_call(counter, grant, now)
+	except limits.Limited as error:
+		_log(context, name, {}, "limited", started)
+		raise McpError(
+			INVALID_REQUEST, "Too many requests", 429, headers={"Retry-After": str(error.retry_after)}
+		) from None
+	if limits.rows_left(counter, grant, now) <= 0 and name not in tools.DRAFT_TOOLS:
+		_log(context, name, tools.summary(name, arguments, None), "limited", started)
+		return {
+			"content": [{"type": "text", "text": "The daily limit of rows for this connection is reached"}],
+			"isError": True,
+		}
+	result, summary = tools.run(context.backend, name, arguments, access)
+	if not result["isError"]:
+		limits.add_rows(counter, grant, summary["row_count"], now)
+	_log(context, name, summary, "error" if result["isError"] else "ok", started)
+	return result
+
+
+def _log(context, name, summary, outcome, started):
+	context.log(audit.entry(context.grant, name, summary, outcome, started, time.monotonic(), context.ip))
+
+
 def _dispatch(method, params, version, context):
 	if method == "initialize" and version == LEGACY:
 		if (
@@ -280,5 +312,5 @@ def _dispatch(method, params, version, context):
 		access = policy.Access(
 			context.policy or policy.Policy(), frozenset(context.roles), frozenset(scopes_of(context.grant))
 		)
-		return tools.call(context.backend, name, arguments, access)
+		return _call_tool(context, name, arguments, access)
 	raise McpError(METHOD_NOT_FOUND, "Unknown MCP method", 404)

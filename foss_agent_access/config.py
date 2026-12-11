@@ -57,6 +57,11 @@ REFRESH_IDLE = 7 * 24 * 60 * 60
 CONSENT_TTL = 10 * 60
 # Used refresh hashes remembered per grant for reuse detection (64 hex characters and a newline each). An older one is
 # still refused, because only the current hash is accepted; it just no longer revokes the grant.
+# Limits (plan 6.4, D12): per user and assistant a minute, per grant a day, and per guest route a minute for the whole site.
+CALLS_PER_MINUTE = 60
+ROWS_PER_DAY = 5000
+GUEST_PER_MINUTE = 120
+LOG_RETENTION_DAYS = 90
 RETIRED_KEEP = 64
 RETIRED_ENTRY = 65
 
