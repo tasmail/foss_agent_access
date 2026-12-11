@@ -400,3 +400,37 @@ def test_the_assistants_name_reaches_the_draft_it_makes():
 	BACKEND.labels.clear()
 	reply, _ = call_draft("agent.read agent.draft")
 	assert reply.status == 200 and BACKEND.labels == ["Claude Code"]
+
+
+SURROGATE = "\\ud800"  # valid in JSON, but not a character UTF-8 can encode
+
+
+def raw_post(text):
+	request = mcp.McpRequest("POST", Headers({"Accept": "*/*"}), text.encode(), "application/json")
+	return mcp.serve(request, context())
+
+
+@pytest.mark.parametrize(
+	"text",
+	[
+		'{"jsonrpc":"2.0","id":"' + SURROGATE + '","method":"ping"}',
+		'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_documents","arguments":{"doctype":"Sales Order","'
+		+ SURROGATE
+		+ '":1}}}',
+		'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_documents","arguments":{"doctype":"Sales Order","filters":[["'
+		+ SURROGATE
+		+ '","=",1]]}}}',
+		'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_documents","arguments":{"doctype":"Sales Order","filters":[["customer","'
+		+ SURROGATE
+		+ '",1]]}}}',
+		'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_document","arguments":{"doctype":"Sales Order","name":"'
+		+ SURROGATE
+		+ '"}}}',
+		'{"jsonrpc":"2.0","id":1,"method":"' + SURROGATE + '"}',
+	],
+)
+def test_a_lone_surrogate_in_a_request_never_makes_an_unencodable_reply(text):
+	reply = raw_post(text)
+	reply.body.encode("utf-8")  # what the web layer does: it must not raise
+	assert json.loads(reply.body)["jsonrpc"] == "2.0"
+	assert reply.status in (200, 400)
