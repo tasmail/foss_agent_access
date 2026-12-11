@@ -4,6 +4,7 @@ import json
 import pytest
 
 from foss_agent_access import mcp_protocol as mcp
+from foss_agent_access.policy import Policy
 from tests.fakes import FakeBackend, doctype, field
 
 BASE = "https://erp.example.com"
@@ -17,12 +18,26 @@ class Headers(dict):
 		return default
 
 
-ORDER = doctype("Sales Order", [field("customer", "Link", options="Customer", in_list_view=1)])
+ORDER = doctype(
+	"Sales Order",
+	[field("customer", "Link", options="Customer", in_list_view=1, writable=True)],
+	is_submittable=True,
+)
 BACKEND = FakeBackend([ORDER], rows={"Sales Order": [{"name": "SO-1", "customer": "C"}]})
 
 
-def context(scope="agent.read", origins=()):
-	return mcp.McpContext(BASE, {"user": "a@example.com", "scope": scope}, BACKEND, lambda: set(origins))
+POLICY = Policy(frozenset({"Sales User"}), (("Sales User", "Sales Order", True, True),))
+
+
+def context(scope="agent.read", origins=(), policy=POLICY, roles=("Sales User",)):
+	return mcp.McpContext(
+		BASE,
+		{"user": "a@example.com", "scope": scope},
+		BACKEND,
+		lambda: set(origins),
+		policy,
+		frozenset(roles),
+	)
 
 
 def post(
@@ -305,3 +320,58 @@ def test_the_2026_error_envelope_has_no_id_for_a_request_without_one():
 def test_the_notification_of_the_2026_revision_is_accepted_after_its_header_checks():
 	message, headers = modern("notifications/anything", id=None)
 	assert post(message, headers)[0].status == 202
+
+
+def call_draft(scope, policy=POLICY, roles=("Sales User",)):
+	request = mcp.McpRequest(
+		"POST",
+		Headers({"Accept": "application/json"}),
+		json.dumps(
+			rpc(
+				"tools/call",
+				{
+					"name": "create_draft",
+					"arguments": {"doctype": "Sales Order", "values": {"customer": "C"}},
+				},
+			)
+		).encode(),
+		"application/json",
+	)
+	reply = mcp.serve(request, context(scope, policy=policy, roles=roles))
+	return reply, json.loads(reply.body)
+
+
+def test_the_draft_tool_needs_the_draft_scope_and_says_so_with_403():
+	reply, body = call_draft("agent.read")
+	assert reply.status == 403 and 'error="insufficient_scope"' in reply.headers["WWW-Authenticate"]
+	assert 'scope="agent.draft"' in reply.headers["WWW-Authenticate"] and "result" not in body
+	assert not [c for c in BACKEND.calls if c[0] == "create_draft"]
+
+
+def test_a_draft_is_created_with_the_scope_and_a_rule():
+	reply, body = call_draft("agent.read agent.draft")
+	assert reply.status == 200 and body["result"]["isError"] is False
+	assert json.loads(body["result"]["content"][0]["text"])["docstatus"] == 0
+	assert BACKEND.calls[-1][0] == "create_draft"
+
+
+def test_the_policy_decides_what_is_readable_and_without_one_nothing_is():
+	tools_call = rpc(
+		"tools/call", {"name": "list_documents", "arguments": {"doctype": "Sales Order", "fields": ["name"]}}
+	)
+	assert post(tools_call)[1]["result"]["isError"] is False
+	other_role = mcp.McpContext(
+		BASE, {"scope": "agent.read"}, BACKEND, lambda: set(), POLICY, frozenset({"Stock User"})
+	)
+	none = mcp.McpContext(BASE, {"scope": "agent.read"}, BACKEND, lambda: set())
+	for ctx in (other_role, none):
+		request = mcp.McpRequest(
+			"POST", Headers({"Accept": "*/*"}), json.dumps(tools_call).encode(), "application/json"
+		)
+		assert json.loads(mcp.serve(request, ctx).body)["result"]["isError"] is True
+
+
+def test_the_tool_list_follows_the_scope():
+	read = [t["name"] for t in post(rpc("tools/list"))[1]["result"]["tools"]]
+	both = [t["name"] for t in post(rpc("tools/list"), scope="agent.draft")[1]["result"]["tools"]]
+	assert "create_draft" not in read and "create_draft" in both

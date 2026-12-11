@@ -18,7 +18,12 @@ def handle():
 		return to_response(refusal)
 	request = frappe.request
 	context = mcp_protocol.McpContext(
-		active_address(settings), grant, FrappeBackend(), lambda: clients.origins(store)
+		active_address(settings),
+		grant,
+		FrappeBackend(),
+		lambda: clients.origins(store),
+		store.get_policy(),
+		frozenset(frappe.get_roles()),
 	)
 	return to_response(
 		mcp_protocol.serve(

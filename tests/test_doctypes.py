@@ -11,6 +11,8 @@ NAMES = {
 	"agent_access_redirect_uri": "Agent Access Redirect URI",
 	"agent_access_grant": "Agent Access Grant",
 	"agent_access_code": "Agent Access Code",
+	"agent_access_role": "Agent Access Role",
+	"agent_access_rule": "Agent Access Rule",
 }
 
 
@@ -58,7 +60,11 @@ def test_the_settings_are_a_single_switch_off_by_default():
 	doc = load("agent_access_settings")
 	assert doc["issingle"] == 1
 	fields = {f["fieldname"]: f for f in doc["fields"]}
-	assert set(fields) == {"enabled", "public_address"}
+	assert set(fields) == {"enabled", "public_address", "connect_roles", "rules"}
+	assert (
+		fields["connect_roles"]["options"] == "Agent Access Role"
+		and fields["rules"]["options"] == "Agent Access Rule"
+	)
 	assert fields["enabled"]["fieldtype"] == "Check" and fields["enabled"]["default"] == "0"
 
 
@@ -77,3 +83,13 @@ def test_the_settings_cannot_be_created_or_deleted_by_hand_and_the_client_name_i
 	fields = {f["fieldname"]: f for f in load("agent_access_client")["fields"]}
 	assert fields["display_name"]["unique"] == 1 and fields["display_name"]["reqd"] == 1
 	assert fields["redirect_uris"]["reqd"] == 1
+
+
+def test_the_policy_rows_are_child_tables_with_role_type_read_and_draft():
+	rule = load("agent_access_rule")
+	fields = {f["fieldname"]: f for f in rule["fields"]}
+	assert rule["istable"] == 1 and set(fields) == {"role", "document_type", "read", "draft"}
+	assert fields["role"]["options"] == "Role" and fields["document_type"]["options"] == "DocType"
+	assert fields["read"]["default"] == "1" and fields["draft"]["default"] == "0"
+	role = load("agent_access_role")
+	assert role["istable"] == 1 and [f["fieldname"] for f in role["fields"]] == ["role"]

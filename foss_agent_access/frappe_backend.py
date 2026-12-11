@@ -7,6 +7,7 @@ a bench. Frappe's errors become `ToolError`s with fixed messages so that nothing
 import functools
 
 import frappe
+from frappe.utils import strip_html_tags
 
 from foss_agent_access.tools import ToolError
 
@@ -19,10 +20,16 @@ def _guarded(function):
 		except ToolError:
 			raise
 		except frappe.PermissionError:
+			frappe.db.rollback()
 			raise ToolError("Not permitted") from None
 		except frappe.DoesNotExistError:
+			frappe.db.rollback()
 			raise ToolError("Not found") from None
+		except frappe.ValidationError as error:
+			frappe.db.rollback()
+			raise ToolError(strip_html_tags(str(error))[:300] or "The document is not valid") from None
 		except Exception:  # noqa: BLE001 - fail closed with a fixed message
+			frappe.db.rollback()
 			frappe.log_error(title="Agent Access tool error")
 			raise ToolError("The request could not be completed") from None
 
@@ -46,11 +53,13 @@ class FrappeBackend:
 			return None
 		meta = frappe.get_meta(doctype)
 		levels = meta.get_permlevel_access("read")
+		write_levels = meta.get_permlevel_access("write")
 		return {
 			"name": meta.name,
 			"module": meta.module,
 			"issingle": bool(meta.issingle),
 			"istable": bool(meta.istable),
+			"is_submittable": bool(meta.is_submittable),
 			"fields": [
 				{
 					"fieldname": df.fieldname,
@@ -59,6 +68,7 @@ class FrappeBackend:
 					"options": df.options if df.fieldtype in ("Link", "Select", "Dynamic Link") else None,
 					"reqd": df.reqd,
 					"in_list_view": df.in_list_view,
+					"writable": df.permlevel in write_levels and not df.read_only,
 				}
 				for df in meta.fields
 				if df.permlevel in levels
@@ -82,3 +92,44 @@ class FrappeBackend:
 		doc.check_permission("read")
 		doc.apply_fieldlevel_read_permissions()
 		return doc.as_dict(convert_dates_to_str=True)
+
+	@_guarded
+	def draft_blockers(self, doctype):
+		"""What on this site would act when a draft of the type is inserted (checked at every call, plan 6.2)."""
+		found = []
+		exists = frappe.db.exists
+		after_save_events = ["New", "Save", "Value Change", "Method", "Custom"]
+		if exists(
+			"Notification", {"document_type": doctype, "enabled": 1, "event": ["in", after_save_events]}
+		):
+			found.append("a notification")
+		if exists(
+			"Webhook",
+			{
+				"webhook_doctype": doctype,
+				"enabled": 1,
+				"webhook_docevent": [
+					"not in",
+					["on_submit", "on_cancel", "on_update_after_submit", "on_trash"],
+				],
+			},
+		):
+			found.append("a webhook")
+		if exists("Assignment Rule", {"document_type": doctype, "disabled": 0}):
+			found.append("an assignment rule")
+		if exists(
+			"Server Script", {"script_type": "DocType Event", "reference_doctype": doctype, "disabled": 0}
+		):
+			found.append("a server script")
+		if exists("Workflow", {"document_type": doctype, "is_active": 1}):
+			found.append("a workflow")
+		return found
+
+	@_guarded
+	def create_draft(self, doctype, values):
+		"""Insert as the session user, through the normal permission path; always docstatus 0."""
+		doc = frappe.new_doc(doctype)
+		doc.update(values)
+		doc.docstatus = 0
+		doc.insert()
+		return {"name": doc.name}

@@ -121,10 +121,10 @@ def _integer(args, name, default, low, high):
 	return value
 
 
-def _info(backend, doctype):
-	"""The readable description of a type, or the same error for a missing, unreadable and closed type."""
+def _info(backend, doctype, access, mode="read"):
+	"""The readable description of a type, or the same error for a missing, unreadable, closed and unallowed type."""
 	info = backend.doctype_info(doctype)
-	if info is None or policy.denial(info):
+	if info is None or policy.denial(info) or not access.allows(info["name"], mode):
 		raise ToolError(NOT_FOUND)
 	return info
 
@@ -212,22 +212,22 @@ def _size(data):
 	return len(json.dumps(data, default=str).encode())
 
 
-def search_doctypes(backend, args):
+def search_doctypes(backend, args, access):
 	args = _arguments(args, ("query", "limit"))
 	query = (_text(args, "query") or "").casefold()
 	limit = _integer(args, "limit", DEFAULT_ROWS, 1, MAX_ROWS)
 	found = [
 		{"name": d["name"], "module": d.get("module")}
 		for d in backend.list_doctypes()
-		if not policy.denial(d) and query in d["name"].casefold()
+		if not policy.denial(d) and access.allows(d["name"], "read") and query in d["name"].casefold()
 	]
 	found.sort(key=lambda d: d["name"])
 	return {"doctypes": found[:limit], "has_more": len(found) > limit}
 
 
-def get_doctype_schema(backend, args):
+def get_doctype_schema(backend, args, access):
 	args = _arguments(args, ("doctype",))
-	info = _info(backend, _text(args, "doctype", True))
+	info = _info(backend, _text(args, "doctype", True), access)
 	fields = [
 		{
 			key: field.get(key)
@@ -239,9 +239,9 @@ def get_doctype_schema(backend, args):
 	return {"doctype": info["name"], "fields": fields, "standard_fields": list(STANDARD_FIELDS)}
 
 
-def list_documents(backend, args):
+def list_documents(backend, args, access):
 	args = _arguments(args, ("doctype", "fields", "filters", "order_by", "limit", "start"))
-	info = _info(backend, _text(args, "doctype", True))
+	info = _info(backend, _text(args, "doctype", True), access)
 	selectable = _selectable(info)
 	fields = args.get("fields")
 	if fields is None:
@@ -271,22 +271,105 @@ def list_documents(backend, args):
 	return {"doctype": info["name"], "rows": kept, "start": start, "has_more": has_more, "note": UNTRUSTED}
 
 
-def count_documents(backend, args):
+def count_documents(backend, args, access):
 	args = _arguments(args, ("doctype", "filters"))
-	info = _info(backend, _text(args, "doctype", True))
+	info = _info(backend, _text(args, "doctype", True), access)
 	filters = _clean_filters(args.get("filters"), _selectable(info))
 	rows = backend.get_list(info["name"], ["name"], filters, "creation asc", COUNT_CAP + 1, 0)
 	return {"doctype": info["name"], "count": min(len(rows), COUNT_CAP), "at_least": len(rows) > COUNT_CAP}
 
 
-def get_document(backend, args):
+def get_document(backend, args, access):
 	args = _arguments(args, ("doctype", "name"))
-	info = _info(backend, _text(args, "doctype", True))
+	info = _info(backend, _text(args, "doctype", True), access)
 	name = _text(args, "name", True, 140)
 	document = _row(backend.get_doc(info["name"], name), _hidden(info))
 	if _size(document) > MAX_RESULT_BYTES:
 		raise ToolError("The document is too large to return")
 	return {"doctype": info["name"], "document": document, "note": UNTRUSTED}
+
+
+DRAFT_TOOLS = frozenset({"create_draft"})
+MAX_DRAFT_BYTES = 64 * 1024
+MAX_CHILD_ROWS = 100
+MAX_CHILD_KEYS = 50
+DEFINITIONS["create_draft"] = {
+	"description": "Create a draft (never a posted document) of a submittable type. Field values by field name; child "
+	"tables as lists of row objects. docstatus, owner, name and the naming series are ignored. A person must check and "
+	"post the draft; you cannot post, cancel, change or delete documents.",
+	"inputSchema": {
+		"type": "object",
+		"properties": {"doctype": _DOCTYPE, "values": {"type": "object"}},
+		"required": ["doctype", "values"],
+		"additionalProperties": False,
+	},
+	"annotations": {
+		"readOnlyHint": False,
+		"destructiveHint": False,
+		"idempotentHint": False,
+		"openWorldHint": False,
+	},
+}
+
+
+def _draft_value(value):
+	if not _scalar(value) or (isinstance(value, str) and len(value) > MAX_STRING_VALUE):
+		raise ToolError(
+			"A value must be a text, number, boolean or null (child tables: a list of such objects)"
+		)
+	return value
+
+
+def _draft_row(row):
+	if not isinstance(row, dict) or len(row) > MAX_CHILD_KEYS:
+		raise ToolError(f"A child row must be an object of at most {MAX_CHILD_KEYS} fields")
+	clean = {}
+	for key, value in row.items():
+		if not isinstance(key, str) or key.startswith("_"):
+			raise ToolError("A child field name is not valid")
+		if key not in policy.FORBIDDEN_DRAFT_KEYS:  # protected keys are dropped, not an error
+			clean[key] = _draft_value(value)
+	return clean
+
+
+def create_draft(backend, args, access):
+	args = _arguments(args, ("doctype", "values"))
+	info = _info(backend, _text(args, "doctype", True), access, "draft")
+	problem = policy.draft_problem(info)
+	if problem:
+		raise ToolError(f"This type cannot be drafted: {problem}")
+	blockers = backend.draft_blockers(info["name"])
+	if blockers:
+		raise ToolError(
+			"Drafts of this type are not allowed here because they trigger other actions: "
+			+ ", ".join(blockers)
+		)
+	values = args.get("values")
+	if not isinstance(values, dict) or not values:
+		raise ToolError("values must be a non-empty object of field values")
+	skip = policy.HIDDEN_FIELDTYPES - {"Table"}
+	writable = {f["fieldname"]: f for f in info["fields"] if f.get("writable") and f["fieldtype"] not in skip}
+	clean = {}
+	for key, value in values.items():
+		if key in policy.FORBIDDEN_DRAFT_KEYS:
+			continue  # ignored: a draft is always docstatus 0, owned by the user, named by Frappe
+		if key not in writable:
+			raise ToolError(f"Unknown or read-only field: {str(key)[:40]}")
+		if writable[key]["fieldtype"] == "Table":
+			if not isinstance(value, list) or len(value) > MAX_CHILD_ROWS:
+				raise ToolError(f"{key} must be a list of at most {MAX_CHILD_ROWS} row objects")
+			clean[key] = [_draft_row(row) for row in value]
+		else:
+			clean[key] = _draft_value(value)
+	if not clean or _size(clean) > MAX_DRAFT_BYTES:
+		raise ToolError("The draft is empty or too large")
+	created = backend.create_draft(info["name"], clean)
+	return {
+		"doctype": info["name"],
+		"name": created["name"],
+		"docstatus": 0,
+		"note": "A draft was created. A person must check and post it.",
+	}
 
 
 HANDLERS = {
@@ -295,17 +378,23 @@ HANDLERS = {
 	"list_documents": list_documents,
 	"get_document": get_document,
 	"count_documents": count_documents,
+	"create_draft": create_draft,
 }
 
 
-def definitions():
-	return [{"name": name, **DEFINITIONS[name]} for name in HANDLERS]
+def definitions(scopes):
+	"""The tools a grant with these scopes can use: drafting only with the draft scope."""
+	return [
+		{"name": name, **DEFINITIONS[name]}
+		for name in HANDLERS
+		if name not in DRAFT_TOOLS or "agent.draft" in scopes
+	]
 
 
-def call(backend, name, args):
+def call(backend, name, args, access):
 	"""Run a tool; returns an MCP tool result. A `ToolError` is a failed tool result the assistant can read."""
 	try:
-		data = HANDLERS[name](backend, args)
+		data = HANDLERS[name](backend, args, access)
 	except ToolError as error:
 		return {"content": [{"type": "text", "text": str(error)}], "isError": True}
 	return {

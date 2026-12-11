@@ -12,6 +12,7 @@ then rolled back so that the caller's next statement sees the winner's row.
 import frappe
 
 from foss_agent_access.config import RETIRED_ENTRY, RETIRED_KEEP, Settings
+from foss_agent_access.policy import Policy, may_connect
 
 GRANT = "Agent Access Grant"
 CODE = "Agent Access Code"
@@ -173,8 +174,26 @@ class FrappeStore:
 			)
 		]
 
-	def user_enabled(self, user):
-		return bool(frappe.db.get_value("User", user, "enabled"))
+	def get_policy(self):
+		"""The roles that may connect and the rules of the policy table, from the settings."""
+		rows = frappe.db.sql(
+			"select role, document_type, `read`, `draft` from `tabAgent Access Rule` where parent = %s and parenttype = %s",
+			(SETTINGS, SETTINGS),
+		)
+		roles = frappe.db.sql_list(
+			"select role from `tabAgent Access Role` where parent = %s and parenttype = %s",
+			(SETTINGS, SETTINGS),
+		)
+		return Policy(
+			frozenset(roles),
+			tuple((role, doctype, bool(read), bool(draft)) for role, doctype, read, draft in rows),
+		)
+
+	def user_allowed(self, user):
+		"""The user is enabled and has a role the administrator lets connect assistants."""
+		if not frappe.db.get_value("User", user, "enabled"):
+			return False
+		return may_connect(self.get_policy(), user, frappe.get_roles(user))
 
 	def revoke_all(self):
 		"""Revoke every grant and drop the pending codes (the module is switched off)."""

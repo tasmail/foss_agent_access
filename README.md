@@ -8,8 +8,8 @@ A2): the settings switch (off by default), the tables for clients, grants and co
 and clients an administrator adds, the metadata documents (RFC 9728, RFC 8414) with their well-known paths, the authorization
 endpoint with a minimal consent page, the token endpoint with refresh rotation and reuse detection, revocation, CORS for registered
 browser origins, and token confinement: our access token is accepted on the MCP endpoint path only, where the MCP endpoint (work package
-A3, below) serves five read-only tools; the consent and "Connected assistants" pages are website pages (A5). Not built: the policy
-and role check, drafts, the log and the request limits.
+A3, below) serves read tools and a draft tool; the consent and "Connected assistants" pages are website pages (A5). Not built: the log
+and the request limits.
 
 The plan, the decisions and the work packages are in `docs/mcp/plan.md` of the infrastructure repository `tasmail/erpnext-infra`.
 The skeleton is work package A1; everything else in the plan is not built.
@@ -22,14 +22,28 @@ Frappe v16's own MCP endpoint does it). There is no session, no GET stream, no S
 (the site itself or a registered assistant origin), the scope of the grant and the request, then runs a tool as the grant's
 user through Frappe's permission-aware calls.
 
-Tools, all read-only: `search_doctypes`, `get_doctype_schema`, `list_documents`, `get_document`, `count_documents`. Rules:
+Read tools: `search_doctypes`, `get_doctype_schema`, `list_documents`, `get_document`, `count_documents`. Rules:
 a hard denylist of types that is never open (`policy.py`: users and roles, permissions, server and client scripts, settings,
 files, communications, the OAuth and own tables, and every type of the Core, Integrations, Email and Custom modules, every
 settings type and child table), externally authored content (Issue, Lead) closed by default, secrets and layout fields never
 returned, field names and operators from fixed lists (no free-text SQL), at most 50 rows, 10 filters and 256 KB per result,
 long texts cut, results marked as untrusted data. A missing, closed and unreadable type give the same answer.
-Until the policy table of work package A4 exists, every type the user may read and that is not closed above is readable
-through a grant: do not use this state beyond a test site.
+
+## Policy and drafts (work package A4)
+
+Nothing is open until the administrator allows it in `Agent Access Settings`: the roles that may connect an assistant (empty:
+nobody; the user Administrator never; System Manager only if listed), and the rules `role / document type / read / drafts`.
+A type is readable through a connection only when a rule of one of the user's roles allows it, on top of Frappe's own
+permissions for that user and the closed types above (which no rule can open; saving a rule for one is refused). The same
+check runs when the user connects, when a token is refreshed and on every call, so removing a role ends the connection.
+
+The tool `create_draft` creates a draft (docstatus 0, owned by the user, named by Frappe) of a **submittable** type that a draft
+rule allows, through Frappe's normal permission path, and only when the connection has the `agent.draft` scope; without the
+scope the tool is not listed and a call answers 403 with `insufficient_scope`. `docstatus`, `owner`, `name`, the naming series
+and child-row bookkeeping are ignored; only writable fields are accepted. Types whose insert has known external effects
+(ToDo, Communication, Comment) and types with an enabled notification, webhook, assignment rule, server script or workflow are
+refused at every call. Effects of other apps' document events cannot be detected: say "drafts can trigger the rules your site
+already has for new documents", not "never sends mail". No tool posts, cancels, changes or deletes a document.
 
 ## The user's pages (work package A5)
 
