@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- MCP (A3): the MCP endpoint (JSON-RPC over Streamable HTTP, revisions 2025-11-25 and 2026-07-28) replaces the stub, with
+  the read tools `search_doctypes`, `get_doctype_schema`, `list_documents`, `get_document`, `count_documents`, the denylist and
+  the tool-layer limits.
+
 - OAuth, part two (A2b): the authorization, consent, token and revoke routes, refresh rotation with reuse detection, the
   authenticator and confinement hooks, and a protected stub at the MCP endpoint path.
 - OAuth, part one (A2a): `Agent Access Settings` (off by default), `Agent Access Client`, `Agent Access Grant`, `Agent Access Code`,

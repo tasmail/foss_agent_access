@@ -1,0 +1,266 @@
+import json
+
+import pytest
+
+from foss_agent_access import tools
+from tests.fakes import FakeBackend, doctype, field
+
+ORDER = doctype(
+	"Sales Order",
+	[
+		field("customer", "Link", options="Customer", in_list_view=1, reqd=1),
+		field("status", "Select", options="Draft\nOpen", in_list_view=1),
+		field("secret_note", "Password"),
+		field("items", "Table", options="Sales Order Item"),
+		field("section", "Section Break"),
+		field("grand_total", "Currency"),
+		field("notes", "Text"),
+	],
+)
+ROWS = [
+	{
+		"name": f"SO-{i}",
+		"customer": "C",
+		"status": "Open",
+		"grand_total": i,
+		"secret_note": "x",
+		"notes": "n" * 20_000,
+	}
+	for i in range(60)
+]
+
+
+def backend(**extra):
+	users = doctype("User", [field("email")], module="Core")
+	issue = doctype("Issue", [field("subject")], module="Support")
+	return FakeBackend(
+		[ORDER, users, issue],
+		rows={"Sales Order": ROWS},
+		docs={
+			("Sales Order", "SO-1"): {
+				"name": "SO-1",
+				"customer": "C",
+				"secret_note": "*****",
+				"__onload": {"x": 1},
+				"items": [{"item_code": "A", "__x": 1, "notes": "y" * 20_000}],
+				"notes": "z" * 20_000,
+			}
+		},
+		**extra,
+	)
+
+
+def run(name, arguments, b=None):
+	b = b or backend()
+	result = tools.call(b, name, arguments)
+	text = result["content"][0]["text"]
+	return result["isError"], (text if result["isError"] else json.loads(text)), b
+
+
+def error_of(name, arguments):
+	failed, message, _ = run(name, arguments)
+	assert failed, message
+	return message
+
+
+def test_the_definitions_are_read_only_and_mark_the_data_untrusted():
+	definitions = tools.definitions()
+	assert [d["name"] for d in definitions] == [
+		"search_doctypes",
+		"get_doctype_schema",
+		"list_documents",
+		"get_document",
+		"count_documents",
+	]
+	for definition in definitions:
+		assert "untrusted" in definition["description"].lower()
+		assert definition["annotations"]["readOnlyHint"] is True
+		assert (
+			definition["inputSchema"]["type"] == "object"
+			and definition["inputSchema"]["additionalProperties"] is False
+		)
+
+
+def test_search_finds_only_open_types_and_never_a_closed_one():
+	failed, data, _ = run("search_doctypes", {})
+	assert not failed and [d["name"] for d in data["doctypes"]] == ["Sales Order"]
+	assert run("search_doctypes", {"query": "sales"})[1]["doctypes"][0]["name"] == "Sales Order"
+	assert run("search_doctypes", {"query": "user"})[1]["doctypes"] == []
+	assert run("search_doctypes", {"limit": 1})[1]["has_more"] is False
+
+
+def test_the_schema_lists_readable_data_fields_only():
+	failed, data, _ = run("get_doctype_schema", {"doctype": "Sales Order"})
+	names = [f["fieldname"] for f in data["fields"]]
+	assert not failed and names == ["customer", "status", "grand_total", "notes"]
+	assert data["fields"][0] == {
+		"fieldname": "customer",
+		"label": "Customer",
+		"fieldtype": "Link",
+		"options": "Customer",
+		"reqd": 1,
+	}
+
+
+@pytest.mark.parametrize("doctype_name", ["User", "Issue", "Nope", "sales order", "Communication"])
+def test_a_closed_missing_or_unreadable_type_gives_the_same_answer(doctype_name):
+	messages = {
+		error_of(tool, {"doctype": doctype_name, **extra})
+		for tool, extra in (
+			("get_doctype_schema", {}),
+			("list_documents", {}),
+			("count_documents", {}),
+			("get_document", {"name": "x"}),
+		)
+	}
+	assert messages == {tools.NOT_FOUND}
+
+
+def test_listing_returns_rows_with_the_default_fields_and_no_secrets():
+	failed, data, b = run("list_documents", {"doctype": "Sales Order"})
+	assert (
+		not failed
+		and len(data["rows"]) == 20
+		and data["has_more"] is True
+		and data["note"] == tools.UNTRUSTED
+	)
+	assert b.calls[0][1] == ["name", "customer", "status"] and b.calls[0][4] == 21
+	assert all("secret_note" not in row for row in data["rows"])
+	failed, data, b = run("list_documents", {"doctype": "Sales Order", "fields": ["name", "secret_note"]})
+	assert failed and "readable field" in data and not b.calls
+
+
+def test_listing_caps_rows_start_and_size():
+	assert (
+		run("list_documents", {"doctype": "Sales Order", "limit": 50, "fields": ["name"]})[1][
+			"rows"
+		].__len__()
+		== 50
+	)
+	for limit in (0, 51, -1, "5", 1.5, True, None):
+		assert "limit" in error_of("list_documents", {"doctype": "Sales Order", "limit": limit})
+	for start in (-1, 100_001, "0"):
+		assert "start" in error_of("list_documents", {"doctype": "Sales Order", "start": start})
+	data = run("list_documents", {"doctype": "Sales Order", "limit": 50, "fields": ["name", "notes"]})[1]
+	assert data["has_more"] is True and len(json.dumps(data)) <= tools.MAX_RESULT_BYTES + 2000
+	assert all(len(row["notes"]) <= tools.MAX_STRING_VALUE + 20 for row in data["rows"])
+
+
+def test_filters_accept_known_fields_and_fixed_operators_only():
+	good = [
+		["status", "=", "Open"],
+		["grand_total", ">=", 5],
+		["customer", "in", ["A", "B"]],
+		["name", "like", "SO-%"],
+	]
+	failed, _, b = run("list_documents", {"doctype": "Sales Order", "filters": good})
+	assert not failed and b.calls[0][2] == good
+	assert run("list_documents", {"doctype": "Sales Order", "filters": {"status": "Open"}})[2].calls[0][
+		2
+	] == [["status", "=", "Open"]]
+	for bad in (
+		[["secret_note", "=", "x"]],
+		[["items", "=", "x"]],
+		[["status", "; drop table", "x"]],
+		[["status", "=", {"a": 1}]],
+		[["status", "=", ["a"]]],
+		[["status", "in", "a"]],
+		[["status", "in", []]],
+		[["status", "in", ["a"] * 101]],
+		[["status", "="]],
+		[["status", "=", "x" * 201]],
+		[["status = 1 or 1", "=", 1]],
+		[["status", "=", "x"]] * 11,
+		"status = 'Open'",
+		5,
+		[["", "=", 1]],
+	):
+		failed, _, b = run("list_documents", {"doctype": "Sales Order", "filters": bad})
+		assert failed and not b.calls, bad
+
+
+def test_order_by_is_a_readable_field_and_a_direction():
+	assert run("list_documents", {"doctype": "Sales Order"})[2].calls[0][3] == "modified desc"
+	assert (
+		run("list_documents", {"doctype": "Sales Order", "order_by": "grand_total DESC"})[2].calls[0][3]
+		== "grand_total desc"
+	)
+	assert run("list_documents", {"doctype": "Sales Order", "order_by": "name"})[2].calls[0][3] == "name asc"
+	for bad in (
+		"secret_note",
+		"grand_total; select 1",
+		"grand_total up",
+		"grand_total asc, name",
+		"",
+		5,
+		"(select 1)",
+	):
+		assert error_of("list_documents", {"doctype": "Sales Order", "order_by": bad})
+
+
+def test_unknown_and_malformed_arguments_are_refused():
+	for name, arguments in (
+		("list_documents", {"doctype": "Sales Order", "group_by": "x"}),
+		("list_documents", {}),
+		("list_documents", {"doctype": ""}),
+		("list_documents", {"doctype": 5}),
+		("list_documents", {"doctype": "S" * 201}),
+		("list_documents", ["Sales Order"]),
+		("get_document", {"doctype": "Sales Order"}),
+		("get_document", {"doctype": "Sales Order", "name": "x" * 141}),
+		("get_document", {"doctype": "Sales Order", "name": ["a"]}),
+		("search_doctypes", {"query": "x" * 201}),
+		("count_documents", {"doctype": "Sales Order", "fields": ["name"]}),
+	):
+		assert error_of(name, arguments), (name, arguments)
+	assert run("search_doctypes", None)[0] is False
+
+
+def test_counting_is_capped_and_goes_through_the_permission_aware_list():
+	failed, data, b = run("count_documents", {"doctype": "Sales Order", "filters": [["status", "=", "Open"]]})
+	assert not failed and data["count"] == 60 and data["at_least"] is False
+	assert b.calls[0][1] == ["name"] and b.calls[0][4] == tools.COUNT_CAP + 1
+
+
+def test_a_document_comes_without_secrets_internal_keys_or_long_texts():
+	failed, data, _ = run("get_document", {"doctype": "Sales Order", "name": "SO-1"})
+	assert not failed and data["note"] == tools.UNTRUSTED
+	document = data["document"]
+	assert "secret_note" not in document and "__onload" not in document
+	assert len(document["notes"]) <= tools.MAX_STRING_VALUE + 20 and document["notes"].endswith("[truncated]")
+	assert (
+		"__x" not in document["items"][0]
+		and len(document["items"][0]["notes"]) <= tools.MAX_STRING_VALUE + 20
+	)
+
+
+def test_a_huge_document_is_refused_not_returned():
+	big = {f"f{i}": "x" * 9000 for i in range(40)}
+	b = FakeBackend([ORDER], docs={("Sales Order", "BIG"): {"name": "BIG", **big}})
+	failed, message, _ = run("get_document", {"doctype": "Sales Order", "name": "BIG"}, b)
+	assert failed and "too large" in message
+
+
+def test_the_backend_failing_with_a_tool_error_is_a_failed_result_and_other_errors_are_not_swallowed_here():
+	class Denied(FakeBackend):
+		def get_doc(self, doctype, name):
+			raise tools.ToolError("Not permitted")
+
+	b = Denied([ORDER])
+	failed, message, _ = run("get_document", {"doctype": "Sales Order", "name": "x"}, b)
+	assert failed and message == "Not permitted"
+
+
+def test_nested_values_are_cleaned_too():
+	b = FakeBackend(
+		[ORDER],
+		docs={
+			("Sales Order", "N"): {
+				"name": "N",
+				"meta": {"secret_note": "x", "__y": 1, "ok": "v"},
+				"tags": ["a", "b" * 20_000],
+			}
+		},
+	)
+	data = run("get_document", {"doctype": "Sales Order", "name": "N"}, b)[1]["document"]
+	assert data["meta"] == {"ok": "v"} and data["tags"][0] == "a" and data["tags"][1].endswith("[truncated]")

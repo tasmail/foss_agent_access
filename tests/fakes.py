@@ -85,3 +85,36 @@ class FakeStore:
 
 	def user_enabled(self, user):
 		return user not in self.disabled_users
+
+
+def field(fieldname, fieldtype="Data", **extra):
+	return {"fieldname": fieldname, "label": fieldname.title(), "fieldtype": fieldtype, **extra}
+
+
+def doctype(name, fields, module="Selling", **extra):
+	return {"name": name, "module": module, "issingle": False, "istable": False, "fields": fields, **extra}
+
+
+class FakeBackend:
+	"""What `frappe_backend.FrappeBackend` answers, from dicts; records every call that reaches the database."""
+
+	def __init__(self, doctypes=(), rows=None, docs=None):
+		self.doctypes = {d["name"]: d for d in doctypes}
+		self.rows = rows or {}
+		self.docs = docs or {}
+		self.calls = []
+
+	def list_doctypes(self):
+		return [{k: d[k] for k in ("name", "module", "issingle", "istable")} for d in self.doctypes.values()]
+
+	def doctype_info(self, name):
+		return self.doctypes.get(name)
+
+	def get_list(self, doctype, fields, filters, order_by, limit, start):
+		self.calls.append((doctype, fields, filters, order_by, limit, start))
+		rows = self.rows.get(doctype, [])
+		return [{f: row.get(f) for f in fields} for row in rows][start : start + limit]
+
+	def get_doc(self, doctype, name):
+		self.calls.append(("get_doc", doctype, name))
+		return dict(self.docs[(doctype, name)])
