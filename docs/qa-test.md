@@ -346,12 +346,18 @@ python3 connect.py call tools/call '{"name":"list_documents","arguments":{"docty
 # paced under the 60 calls a minute (about two minutes), then look for the message
 for i in $(seq 101); do python3 connect.py call tools/call '{"name":"list_documents","arguments":{"doctype":"Item","limit":50,"fields":["name"]}}' | tail -1 | cut -c1-90; sleep 1.2; done | grep -c "daily limit"
 # (the site needs at least 50 Items; otherwise each page returns fewer rows and more calls are needed)
-# drafts: 31 in an hour from one connection; the 31st is 429 (use your own values; keys differ so that none is a duplicate)
+# drafts. Use your own values. Do the request_key pairs FIRST, on a connection that has made no drafts this hour: the 31 drafts
+# of the loop below use up the 30 an hour of that connection, and every later draft answers 429
 export DRAFT='"doctype":"Material Request","values":{"material_request_type":"Purchase","items":[{"item_code":"<an item>","qty":1}]}'
-for i in $(seq 31); do python3 connect.py call tools/call "{\"name\":\"create_draft\",\"arguments\":{$DRAFT,\"request_key\":\"k$i\"}}" | head -1; done
-# the same request_key twice within 10 minutes makes one draft; a draft that failed gives its key back
+export BAD='"doctype":"Material Request","values":{"no_such_field":1}'
+# the same request_key twice within 10 minutes makes one draft: the first is made, the second says "already made"
 python3 connect.py call tools/call "{\"name\":\"create_draft\",\"arguments\":{$DRAFT,\"request_key\":\"same\"}}" | tail -1 | cut -c1-120
 python3 connect.py call tools/call "{\"name\":\"create_draft\",\"arguments\":{$DRAFT,\"request_key\":\"same\"}}" | tail -1 | cut -c1-120   # "already made"
+# a draft that failed gives its key back: the first call fails (an unknown field), the retry with the same key and good values is made
+python3 connect.py call tools/call "{\"name\":\"create_draft\",\"arguments\":{$BAD,\"request_key\":\"retry\"}}" | tail -1 | cut -c1-120   # a tool error
+python3 connect.py call tools/call "{\"name\":\"create_draft\",\"arguments\":{$DRAFT,\"request_key\":\"retry\"}}" | tail -1 | cut -c1-120   # made
+# then the hourly cap: 31 drafts with different keys; about the 27th of them (four were made above) the answer is 429
+for i in $(seq 31); do python3 connect.py call tools/call "{\"name\":\"create_draft\",\"arguments\":{$DRAFT,\"request_key\":\"k$i\"}}" | head -1; done
 # the guest routes: 30 requests a minute per address (valid ones); 600 for the whole site
 for i in $(seq 40); do curl -s -o /dev/null -w "%{http_code}\n" "<the address printed by connect.py start>"; done | sort | uniq -c
 ```
