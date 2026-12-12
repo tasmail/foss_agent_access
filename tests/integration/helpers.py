@@ -37,7 +37,7 @@ def enable_module():
 	frappe.db.commit()
 
 
-def run_tool(user, name, arguments):
+def run_tool(user, name, arguments, label="Integration Assistant"):
 	"""Run a tool as `user` through the real backend; returns (is_error, data or message)."""
 	frappe.set_user(email(user) if "@" not in user else user)
 	backend = FrappeBackend()
@@ -47,7 +47,7 @@ def run_tool(user, name, arguments):
 			policy.Policy(frozenset(ALL_ROLES), rules),
 			frozenset(frappe.get_roles()),
 			frozenset({"agent.read", "agent.draft"}),
-			"Integration Assistant",
+			label,
 		)
 		result = tools.call(backend, name, arguments, access)
 	else:

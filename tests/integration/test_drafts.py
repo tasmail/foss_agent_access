@@ -233,3 +233,78 @@ def test_losing_the_connect_role_ends_the_connection_at_the_next_call_and_refuse
 		frappe.delete_doc("Agent Access Client", client.name, force=True)
 		frappe.db.sql("delete from `tabAgent Access Grant`")
 		frappe.db.commit()
+
+
+def make_blocker(doctype, values):
+	return frappe.get_doc({"doctype": doctype, **values}).insert()
+
+
+def test_each_kind_of_blocker_is_found():
+	frappe.set_user("Administrator")
+	backend = FrappeBackend()
+	assert backend.draft_blockers("Faa Order") == []
+	rule = make_blocker(
+		"Energy Point Rule",
+		{
+			"rule_name": "Faa rule",
+			"reference_doctype": "Faa Order",
+			"for_doc_event": "New",
+			"points": 1,
+			"user_field": "owner",
+			"enabled": 1,
+		},
+	)
+	assert backend.draft_blockers("Faa Order") == ["an energy point rule"]
+	rule.delete()
+	tracker = make_blocker("Milestone Tracker", {"document_type": "Faa Order", "track_field": "customer"})
+	assert backend.draft_blockers("Faa Order") == ["a milestone tracker"]
+	tracker.delete()
+	for event in ("Days Before", "Days After"):
+		notification = make_blocker(
+			"Notification",
+			{
+				"name": f"Faa {event}",
+				"document_type": "Faa Order",
+				"event": event,
+				"date_changed": "due",
+				"days_in_advance": 1,
+				"channel": "System Notification",
+				"subject": "Due",
+				"message": "x",
+				"enabled": 1,
+				"recipients": [{"receiver_by_document_field": "owner"}],
+			},
+		)
+		assert backend.draft_blockers("Faa Order") == ["a notification"], event
+		notification.delete()
+	assert backend.draft_blockers("Faa Order") == []
+
+
+def test_a_draft_that_fails_after_the_parent_row_was_written_leaves_nothing_behind(monkeypatch):
+	def broken(self, *args, **kwargs):
+		raise RuntimeError("fails after the insert")
+
+	monkeypatch.setattr(frappe.model.document.Document, "add_comment", broken)
+	before = order_count()
+	failed, message = draft("bob", {"customer": "C1", "amount": 3})
+	assert failed and message.startswith("The draft could not be created")
+	assert order_count() == before
+
+
+def test_a_value_that_does_not_parse_is_the_assistants_mistake_and_writes_no_error_log():
+	logs = frappe.db.count("Error Log")
+	failed, message = draft("bob", {"customer": "C1", "due": "not-a-date"})
+	assert failed and message.startswith("The draft could not be created")
+	assert frappe.db.count("Error Log") == logs
+
+
+def test_the_assistants_name_is_escaped_in_the_comment():
+	failed, data = run_tool(
+		"bob",
+		"create_draft",
+		{"doctype": "Faa Order", "values": {"customer": "C1"}},
+		label='<img src="x" onerror="1">',
+	)
+	assert not failed
+	content = " ".join(frappe.get_all("Comment", filters={"reference_name": data["name"]}, pluck="content"))
+	assert "<img" not in content and "&lt;img" in content

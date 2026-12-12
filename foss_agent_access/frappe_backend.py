@@ -5,6 +5,7 @@ a bench. Frappe's errors become `ToolError`s with fixed messages so that nothing
 """
 
 import functools
+from html import escape
 
 import frappe
 
@@ -178,12 +179,20 @@ class FrappeBackend:
 			doc.insert()
 			doc.add_comment(
 				"Info",
-				f"Prepared by an AI assistant ({label or 'unknown'}) on behalf of {frappe.session.user}. Please review.",
+				f"Prepared by an AI assistant ({escape(label or 'unknown')}) on behalf of "
+				f"{escape(frappe.session.user)}. Please review.",
 			)
 			return {"name": doc.name}
 		except frappe.PermissionError:
 			frappe.db.rollback()
 			raise ToolError("Not permitted") from None
+		except (
+			ValueError,
+			TypeError,
+			OverflowError,
+		):  # input that does not parse, a date for one: not a fault of the site
+			frappe.db.rollback()
+			raise ToolError(DRAFT_FAILED) from None
 		except Exception as error:  # noqa: BLE001 - one answer for every failure, whatever Frappe says
 			frappe.db.rollback()
 			if type(error).__module__.split(".")[0] != "frappe":
