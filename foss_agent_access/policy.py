@@ -154,7 +154,7 @@ def draft_problem(info):
 	return None
 
 
-EVERYBODY = frozenset({"All", "Guest"})
+EVERYBODY = frozenset({"All", "Guest", "Desk User"})  # roles every (desk) user holds
 
 
 def connect_role_problems(roles):

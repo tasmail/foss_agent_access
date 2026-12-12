@@ -202,7 +202,7 @@ def test_the_policy_table_is_checked_when_saved():
 
 def test_roles_everybody_has_cannot_gate_connecting_or_a_rule():
 	assert policy.connect_role_problems(["Sales User", "System Manager"]) == []
-	assert len(policy.connect_role_problems(["All", "Guest", "Sales User"])) == 2
+	assert len(policy.connect_role_problems(["All", "Guest", "Desk User", "Sales User"])) == 3
 	infos = {"Sales Order": draftable(name="Sales Order", module="Selling")}
 	problems = policy.rule_problems(
 		[("All", "Sales Order", True, False), ("Guest", "Sales Order", True, False)], infos.get

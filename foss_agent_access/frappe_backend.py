@@ -5,6 +5,7 @@ a bench. Frappe's errors become `ToolError`s with fixed messages so that nothing
 """
 
 import functools
+from html import escape
 
 import frappe
 
@@ -38,6 +39,17 @@ def _guarded(function):
 			raise ToolError("The request could not be completed") from None
 
 	return wrapper
+
+
+# MariaDB data errors: an incorrect date or number, a value out of range, an incorrect string, a value too long.
+DATA_ERRORS = (1264, 1265, 1292, 1366, 1406)
+
+
+def _client_input_error(error):
+	"""A value the assistant sent that cannot be stored: its mistake, not a fault of the site, so no Error Log row."""
+	if isinstance(error, (ValueError, TypeError, OverflowError)):
+		return True
+	return type(error).__module__.startswith("pymysql") and bool(error.args) and error.args[0] in DATA_ERRORS
 
 
 DRAFT_FAILED = "The draft could not be created. Check that every required field has a valid value."
@@ -178,7 +190,8 @@ class FrappeBackend:
 			doc.insert()
 			doc.add_comment(
 				"Info",
-				f"Prepared by an AI assistant ({label or 'unknown'}) on behalf of {frappe.session.user}. Please review.",
+				f"Prepared by an AI assistant ({escape(label or 'unknown')}) on behalf of "
+				f"{escape(frappe.session.user)}. Please review.",
 			)
 			return {"name": doc.name}
 		except frappe.PermissionError:
@@ -186,6 +199,6 @@ class FrappeBackend:
 			raise ToolError("Not permitted") from None
 		except Exception as error:  # noqa: BLE001 - one answer for every failure, whatever Frappe says
 			frappe.db.rollback()
-			if type(error).__module__.split(".")[0] != "frappe":
+			if not _client_input_error(error) and type(error).__module__.split(".")[0] != "frappe":
 				frappe.log_error(title="Agent Access tool error")
 			raise ToolError(DRAFT_FAILED) from None

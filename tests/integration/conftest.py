@@ -119,6 +119,7 @@ def build_world():
 					},
 					{"fieldname": "ro_total", "fieldtype": "Data", "label": "Computed total", "read_only": 1},
 					{"fieldname": "code", "fieldtype": "Data", "label": "Code", "unique": 1},
+					{"fieldname": "due", "fieldtype": "Date", "label": "Due"},
 					{"fieldname": "linked", "fieldtype": "Link", "label": "Linked", "options": "Faa Secret"},
 					{
 						"fieldname": "linked_note",

@@ -56,10 +56,11 @@ rights and `fetch_from` would copy fields the user cannot read. Every failure of
 Log row; Frappe's own texts, which can name hidden fields, are never passed on. The draft carries an Info comment that names the
 assistant and the user, so that a person can tell it was prepared by an assistant. The draft tool is listed only when a draft
 rule applies to one of the user's roles. Rules of several roles combine as a union (the most permissive wins); the roles
-`All` and `Guest`, which every user holds, are refused in the settings. When a draft rule is saved the type is checked for
+`All`, `Guest` and `Desk User`, which every (desk) user holds, are refused in the settings. When a draft rule is saved the type is checked for
 notifications (also "days before/after"), webhooks, assignment rules, server scripts, workflows, energy point rules and
 milestone trackers, and refused if one would act; the same check runs at every call. What other apps do in their own document
-events cannot be detected.
+events cannot be detected. A Link or Dynamic Link field to a type the user cannot read (`User` and `DocType` for an ordinary
+user) cannot be set by a draft: the uniform link check refuses it, so the assistant has to pass values the user could read.
 
 ## The user's pages (work package A5)
 
@@ -124,7 +125,7 @@ How to test it all on a site: `docs/qa-test.md`.
 
 The bench job of CI covers the permission-aware backend, the store (including the concurrency guards, the switch-off revoke, the
 DocType import and the draft rules). It calls the Python functions directly: it does not send HTTP requests. So these must be
-checked on a site first (`docs/qa-test.md` has the steps):
+checked on a site first:
 
 - the HTTP layer: the consent POST with a cookie session and no CSRF token, with an `Authorization` header, and with a stale
   token; the confinement of the token on every route; the response headers and CORS;
