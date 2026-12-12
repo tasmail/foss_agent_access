@@ -244,3 +244,14 @@ def test_the_stored_name_of_a_client_is_used_after_the_lookup():
 	)
 	assert isinstance(consent, oauth.Consent) and consent.client.client_id == CLIENT_ID
 	assert store.pending[consent.request_id]["client_id"] == CLIENT_ID
+
+
+def test_a_user_who_may_not_connect_is_refused_before_the_consent_page():
+	store = make_store()
+	store.disabled_users.add(USER)  # the fake's "not allowed": disabled or without a connect role
+	reply, _ = begin(store)
+	assert_redirect_error(reply, "access_denied")
+	assert not store.pending
+	assert isinstance(
+		begin(store, user="Guest")[0], oauth.NeedLogin
+	)  # a guest is sent to log in first, and checked then

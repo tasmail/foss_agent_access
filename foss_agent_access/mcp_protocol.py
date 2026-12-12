@@ -12,7 +12,7 @@ import binascii
 import json
 from dataclasses import dataclass
 
-from foss_agent_access import __version__, config, metadata, tools
+from foss_agent_access import __version__, config, metadata, policy, tools
 from foss_agent_access.reply import NO_STORE, Reply, json_reply
 
 LATEST = "2026-07-28"
@@ -61,6 +61,9 @@ class McpContext:
 	grant: dict
 	backend: object
 	allowed_origins: object  # a callable returning a set, asked only when an Origin header is present
+	policy: object = None  # `policy.Policy`; none means nothing is allowed
+	roles: frozenset = frozenset()
+	client_name: str = ""
 
 
 @dataclass
@@ -263,11 +266,25 @@ def _dispatch(method, params, version, context):
 		}
 	if method == "tools/list":
 		require_scope(context, "agent.read")
-		return {"tools": tools.definitions(), "ttlMs": 3_600_000, "cacheScope": "private"}
+		return {
+			"tools": tools.definitions(
+				scopes_of(context.grant), policy.can_draft(context.policy or policy.Policy(), context.roles)
+			),
+			"ttlMs": 3_600_000,
+			"cacheScope": "private",
+		}
 	if method == "tools/call":
 		require_scope(context, "agent.read")
 		name, arguments = params.get("name"), params.get("arguments", {})
 		if not isinstance(name, str) or name not in tools.HANDLERS or not isinstance(arguments, dict):
 			raise McpError(INVALID_PARAMS, "tools/call needs the name of a tool and an object of arguments")
-		return tools.call(context.backend, name, arguments)
+		if name in tools.DRAFT_TOOLS:
+			require_scope(context, "agent.draft")
+		access = policy.Access(
+			context.policy or policy.Policy(),
+			frozenset(context.roles),
+			frozenset(scopes_of(context.grant)),
+			context.client_name,
+		)
+		return tools.call(context.backend, name, arguments, access)
 	raise McpError(METHOD_NOT_FOUND, "Unknown MCP method", 200)

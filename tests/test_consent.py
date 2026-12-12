@@ -118,3 +118,16 @@ def test_a_redirect_uri_removed_from_the_client_in_the_meantime_is_refused():
 	consent, store, _ = start()
 	store.admin_clients[CLIENT_ID]["redirect_uris"] = ["https://other.example/cb"]
 	assert decide(store, consent.request_id).status == 400 and not store.codes
+
+
+def test_a_user_who_lost_the_right_to_connect_cannot_approve_but_can_deny():
+	consent, store, _ = start()
+	store.disabled_users.add(USER)
+	reply = decide(store, consent.request_id)
+	assert reply.status == 303 and query_of(reply)["error"] == "access_denied" and not store.codes
+	consent, store, _ = start()
+	store.disabled_users.add(USER)
+	assert (
+		query_of(decide(store, consent.request_id, "deny"))["error_description"]
+		== "The user denied the request"
+	)

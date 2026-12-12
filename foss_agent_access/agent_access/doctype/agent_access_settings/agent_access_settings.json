@@ -5,7 +5,9 @@
  "engine": "InnoDB",
  "field_order": [
   "enabled",
-  "public_address"
+  "public_address",
+  "connect_roles",
+  "rules"
  ],
  "fields": [
   {
@@ -20,6 +22,20 @@
    "fieldtype": "Data",
    "label": "Public address",
    "description": "The https address of this site that assistants use, for example https://erp.example.com. It is the issuer and the base of the MCP URL."
+  },
+  {
+   "fieldname": "connect_roles",
+   "fieldtype": "Table",
+   "label": "Roles that may connect an assistant",
+   "options": "Agent Access Role",
+   "description": "Users with one of these roles may connect their own assistant. The user Administrator never may. System Manager is allowed only if listed. Empty: nobody."
+  },
+  {
+   "fieldname": "rules",
+   "fieldtype": "Table",
+   "label": "What assistants may open",
+   "options": "Agent Access Rule",
+   "description": "By role and document type: read, and drafts for submittable types. Nothing is open unless a rule allows it. Some types are never open."
   }
  ],
  "links": [],

@@ -3,24 +3,27 @@ import json
 import pytest
 
 from foss_agent_access import tools
-from tests.fakes import FakeBackend, doctype, field
+from tests.fakes import FakeBackend, doctype, field, open_access
 
 ORDER = doctype(
 	"Sales Order",
 	[
-		field("customer", "Link", options="Customer", in_list_view=1, reqd=1),
-		field("status", "Select", options="Draft\nOpen", in_list_view=1),
-		field("secret_note", "Password"),
-		field("items", "Table", options="Sales Order Item"),
+		field("customer", "Link", options="Customer", in_list_view=1, reqd=1, writable=True),
+		field("status", "Select", options="Draft\nOpen", in_list_view=1, writable=True),
+		field("secret_note", "Password", writable=True),
+		field("items", "Table", options="Sales Order Item", writable=True),
 		field("section", "Section Break"),
 		field("grand_total", "Currency"),
-		field("notes", "Text"),
+		field("notes", "Text", writable=True),
 	],
+	is_submittable=True,
 	child_fields={
 		"Sales Order Item": [
-			{"fieldname": "item_code", "fieldtype": "Link"},
-			{"fieldname": "qty", "fieldtype": "Int"},
-			{"fieldname": "child_pw", "fieldtype": "Password"},
+			{"fieldname": "item_code", "fieldtype": "Link", "options": "Item", "writable": True},
+			{"fieldname": "qty", "fieldtype": "Int", "writable": True},
+			{"fieldname": "child_pw", "fieldtype": "Password", "writable": True},
+			{"fieldname": "ro_calc", "fieldtype": "Data", "writable": False},
+			{"fieldname": "att", "fieldtype": "Attach", "writable": True},
 		]
 	},
 )
@@ -57,9 +60,14 @@ def backend(**extra):
 	)
 
 
-def run(name, arguments, b=None):
+def run(name, arguments, b=None, access=None):
 	b = b or backend()
-	result = tools.call(b, name, arguments)
+	result = tools.call(
+		b,
+		name,
+		arguments,
+		access or open_access("Sales Order", "User", "Issue", "Communication", "Nope", "Other", "Multi"),
+	)
 	text = result["content"][0]["text"]
 	return result["isError"], (text if result["isError"] else json.loads(text)), b
 
@@ -70,8 +78,15 @@ def error_of(name, arguments):
 	return message
 
 
+def test_the_draft_tool_is_listed_only_for_a_grant_with_the_draft_scope():
+	assert "create_draft" not in [d["name"] for d in tools.definitions({"agent.read"})]
+	listed = tools.definitions({"agent.read", "agent.draft"})
+	assert [d["name"] for d in listed][-1] == "create_draft"
+	assert listed[-1]["annotations"]["readOnlyHint"] is False and "never" not in listed[-1]["description"][:3]
+
+
 def test_the_definitions_are_read_only_and_mark_the_data_untrusted():
-	definitions = tools.definitions()
+	definitions = tools.definitions({"agent.read"})
 	assert [d["name"] for d in definitions] == [
 		"search_doctypes",
 		"get_doctype_schema",
@@ -331,7 +346,7 @@ def test_a_result_is_counted_in_real_utf8_bytes_not_ascii_escapes():
 	b = FakeBackend([ORDER], rows={"Sales Order": rows})
 	arguments = {"doctype": "Sales Order", "fields": ["name", "notes", "customer"]}
 	failed, data, _ = run("list_documents", arguments, b)
-	wire = tools.call(b, "list_documents", arguments)["content"][0]["text"]
+	wire = tools.call(b, "list_documents", arguments, open_access("Sales Order"))["content"][0]["text"]
 	assert not failed and len(wire.encode()) <= tools.MAX_RESULT_BYTES + 1000
 	assert "\\u00e9" not in wire and "é" in wire  # not ASCII-escaped
 	assert len(data["rows"]) == 7 and data["next_start"] == len(data["rows"]) and data["has_more"] is True
@@ -360,12 +375,276 @@ def test_a_field_the_user_may_not_read_is_not_named_even_as_null():
 	assert document == {"name": "C", "customer": "X", "docstatus": 0, "idx": 0, "doctype": "Sales Order"}
 
 
+def drafting(b=None, scopes=("agent.read", "agent.draft"), drafts=("Sales Order",)):
+	return b or backend(), open_access("Sales Order", drafts=drafts, scopes=scopes)
+
+
+def draft(arguments, b=None, **kw):
+	b, access = drafting(b, **kw)
+	result = tools.call(b, "create_draft", arguments, access)
+	text = result["content"][0]["text"]
+	return result["isError"], (text if result["isError"] else json.loads(text)), b
+
+
+GOOD = {"doctype": "Sales Order", "values": {"customer": "C", "status": "Open", "notes": "hi"}}
+
+
+def test_a_draft_is_created_through_the_backend_and_is_always_docstatus_zero():
+	failed, data, b = draft(GOOD)
+	assert not failed and data == {
+		"doctype": "Sales Order",
+		"name": "Sales Order-0001",
+		"docstatus": 0,
+		"note": data["note"],
+	}
+	assert b.calls[-1] == ("create_draft", "Sales Order", {"customer": "C", "status": "Open", "notes": "hi"})
+	assert "check and post" in data["note"]
+
+
+def test_protected_keys_are_ignored_not_passed_on():
+	values = {
+		"customer": "C",
+		"docstatus": 1,
+		"owner": "x@example.com",
+		"name": "FIXED",
+		"naming_series": "X-.#",
+		"amended_from": "Y",
+	}
+	failed, _, b = draft({"doctype": "Sales Order", "values": values})
+	assert not failed and b.calls[-1][2] == {"customer": "C"}
+	failed, message, _ = draft({"doctype": "Sales Order", "values": {"docstatus": 1}})
+	assert failed and "empty" in message
+
+
+def test_child_rows_are_cleaned_and_capped():
+	row = {"item_code": "A", "qty": 2, "docstatus": 1, "parent": "x", "idx": 9, "name": "n"}
+	failed, _, b = draft({"doctype": "Sales Order", "values": {"customer": "C", "items": [row]}})
+	assert not failed and b.calls[-1][2]["items"] == [{"item_code": "A", "qty": 2}]
+	for bad in (
+		[row] * 101,
+		"x",
+		{"a": 1},
+		[5],
+		[{"_x": 1}],
+		[{"a": {"b": 1}}],
+		[{f"f{i}": 1 for i in range(51)}],
+		[{"a": "x" * 10_001}],
+	):
+		failed, _, b = draft({"doctype": "Sales Order", "values": {"items": bad}})
+		assert failed and not [c for c in b.calls if c[0] == "create_draft"], bad
+
+
+def test_only_writable_known_fields_and_plain_values_are_accepted():
+	for values in (
+		{"secret_note": "x"},
+		{"grand_total": 5},
+		{"section": 1},
+		{"nope": 1},
+		{"customer": {"a": 1}},
+		{"customer": ["a"]},
+		{"customer": "x" * 10_001},
+		{"__x": 1},
+		{"_x": 1},
+		[],
+		"x",
+		None,
+	):
+		failed, _, b = draft({"doctype": "Sales Order", "values": values})
+		assert failed and not [c for c in b.calls if c[0] == "create_draft"], values
+
+
+def test_a_draft_needs_the_rule_the_scope_and_a_submittable_type():
+	for kwargs in ({"drafts": ()}, {"scopes": ("agent.read",)}):
+		failed, message, b = draft(GOOD, **kwargs)
+		assert failed and message == tools.NOT_FOUND and not [c for c in b.calls if c[0] == "create_draft"]
+	plain = doctype("Item", [field("item_name", writable=True)], is_submittable=False)
+	b = FakeBackend([plain])
+	access = open_access("Item", drafts=("Item",))
+	result = tools.call(b, "create_draft", {"doctype": "Item", "values": {"item_name": "x"}}, access)
+	assert result["isError"] and "submittable" in result["content"][0]["text"]
+	todo = doctype("ToDo", [field("description", writable=True)], is_submittable=True)
+	result = tools.call(
+		FakeBackend([todo]),
+		"create_draft",
+		{"doctype": "ToDo", "values": {"description": "x"}},
+		open_access("ToDo", drafts=("ToDo",)),
+	)
+	assert result["isError"] and "external effects" in result["content"][0]["text"]
+
+
+def test_a_type_that_triggers_other_actions_is_refused_at_call_time():
+	b = backend(blockers={"Sales Order": ["a notification", "a workflow"]})
+	failed, message, b = draft(GOOD, b)
+	assert (
+		failed
+		and "a notification, a workflow" in message
+		and not [c for c in b.calls if c[0] == "create_draft"]
+	)
+	assert ("draft_blockers", "Sales Order") in b.calls
+
+
+def test_reading_follows_the_policy_table():
+	b = backend()
+	only_orders = open_access("Sales Order")
+	assert (
+		tools.call(b, "list_documents", {"doctype": "Sales Order", "fields": ["name"]}, only_orders)[
+			"isError"
+		]
+		is False
+	)
+	nothing = open_access()
+	for name, args in (
+		("get_doctype_schema", {"doctype": "Sales Order"}),
+		("list_documents", {"doctype": "Sales Order"}),
+		("count_documents", {"doctype": "Sales Order"}),
+		("get_document", {"doctype": "Sales Order", "name": "SO-1"}),
+	):
+		result = tools.call(b, name, args, nothing)
+		assert result["isError"] and result["content"][0]["text"] == tools.NOT_FOUND
+	assert json.loads(tools.call(b, "search_doctypes", {}, nothing)["content"][0]["text"])["doctypes"] == []
+	no_read_scope = open_access("Sales Order", scopes=())
+	assert tools.call(b, "get_doctype_schema", {"doctype": "Sales Order"}, no_read_scope)["isError"]
+
+
+def test_a_draft_over_the_size_cap_is_refused():
+	row = {"item_code": "x" * 10_000}
+	failed, message, b = draft({"doctype": "Sales Order", "values": {"items": [row] * 8}})
+	assert failed and "too large" in message and not [c for c in b.calls if c[0] == "create_draft"]
+	assert not draft({"doctype": "Sales Order", "values": {"items": [row] * 5}})[0]
+
+
 def test_a_non_ascii_result_goes_out_as_utf8_and_is_counted_that_way():
 	from foss_agent_access.reply import json_reply
 
 	reply = json_reply({"note": "Привіт, світе"})
 	assert "Привіт" in reply.body and "\\u" not in reply.body
 	assert len(reply.body.encode()) == len('{"note":"Привіт, світе"}'.encode())
+
+
+# --- A4 review: child rows, links, uniform errors, the assistant's mark ---------------------------------------------
+
+
+def test_a_child_row_may_only_set_the_writable_fields_of_its_own_type():
+	good = {"item_code": "A", "qty": 2}
+	failed, _, b = draft({"doctype": "Sales Order", "values": {"customer": "C", "items": [good]}})
+	assert not failed and b.calls[-1][2]["items"] == [good]
+	for key in (
+		"ro_calc",
+		"child_pw",
+		"att",
+		"conf",
+		"flags",
+		"validate",
+		"has_permission",
+		"parent_doc",
+		"db_insert",
+		"get_valid_dict",
+		"__x",
+		"_x",
+		"unknown",
+	):
+		failed, message, b = draft(
+			{"doctype": "Sales Order", "values": {"customer": "C", "items": [{"item_code": "A", key: "v"}]}}
+		)
+		assert failed and "child row" in message and not [c for c in b.calls if c[0] == "create_draft"], key
+
+
+def test_a_parent_attribute_that_is_not_a_writable_field_is_refused():
+	for key in (
+		"flags",
+		"validate",
+		"has_permission",
+		"db_insert",
+		"get_valid_dict",
+		"parent_doc",
+		"secret_note",
+		"grand_total",
+	):
+		failed, message, b = draft({"doctype": "Sales Order", "values": {"customer": "C", key: "v"}})
+		assert failed and "read-only" in message and not [c for c in b.calls if c[0] == "create_draft"], key
+
+
+def test_every_link_value_of_the_parent_and_of_the_child_rows_is_checked_for_read_access_together():
+	failed, _, b = draft(
+		{
+			"doctype": "Sales Order",
+			"values": {"customer": "C1", "items": [{"item_code": "I1"}, {"item_code": "I2"}]},
+		}
+	)
+	assert not failed
+	assert ("links_readable", (("Customer", "C1"), ("Item", "I1"), ("Item", "I2"))) in b.calls or any(
+		c[0] == "links_readable" and set(c[1]) == {("Customer", "C1"), ("Item", "I1"), ("Item", "I2")}
+		for c in b.calls
+	)
+	other = backend()
+	other.unreadable = {("Item", "I2")}
+	failed, message, other = draft(
+		{
+			"doctype": "Sales Order",
+			"values": {"customer": "C1", "items": [{"item_code": "I1"}, {"item_code": "I2"}]},
+		},
+		other,
+	)
+	assert failed and message == tools.LINK_ERROR and not [c for c in other.calls if c[0] == "create_draft"]
+
+
+def test_an_unreadable_link_and_a_bad_link_value_give_the_one_uniform_answer():
+	b = backend()
+	b.unreadable = {("Customer", "SECRET")}  # the real backend answers the same for a missing document
+	failed, message, _ = draft({"doctype": "Sales Order", "values": {"customer": "SECRET"}}, b)
+	assert failed and message == tools.LINK_ERROR
+	for bad in (5, ["a"], {"a": 1}):
+		failed, message, _ = draft({"doctype": "Sales Order", "values": {"customer": bad}})
+		assert failed
+	failed, _, b = draft({"doctype": "Sales Order", "values": {"customer": ""}})
+	assert not failed and not [c for c in b.calls if c[0] == "links_readable"]  # an empty link is not a link
+
+
+def test_a_dynamic_link_is_checked_against_the_type_the_document_names():
+	dyn = doctype(
+		"Dyn",
+		[
+			field("ref_type", "Link", options="DocType", writable=True),
+			field("ref", "Dynamic Link", options="ref_type", writable=True),
+		],
+		is_submittable=True,
+	)
+	b = FakeBackend([dyn])
+	access = open_access("Dyn", drafts=("Dyn",))
+	result = tools.call(
+		b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": "Customer", "ref": "C1"}}, access
+	)
+	assert not result["isError"]
+	assert ("links_readable", (("DocType", "Customer"), ("Customer", "C1"))) in b.calls
+	result = tools.call(b, "create_draft", {"doctype": "Dyn", "values": {"ref": "C1"}}, access)
+	assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR
+
+
+def test_the_assistants_name_goes_to_the_backend_for_the_mark_on_the_draft():
+	b = backend()
+	access = open_access("Sales Order", drafts=("Sales Order",), label="Claude Code")
+	tools.call(b, "create_draft", GOOD, access)
+	assert b.labels == ["Claude Code"]
+
+
+def test_the_draft_tool_is_hidden_when_no_draft_rule_applies_to_the_user():
+	assert "create_draft" not in [
+		d["name"] for d in tools.definitions({"agent.read", "agent.draft"}, can_draft=False)
+	]
+	assert "create_draft" in [
+		d["name"] for d in tools.definitions({"agent.read", "agent.draft"}, can_draft=True)
+	]
+	assert "create_draft" not in [d["name"] for d in tools.definitions({"agent.read"}, can_draft=True)]
+
+
+def test_no_extra_argument_is_accepted_and_no_request_key_is_advertised_before_it_works():
+	for extra in ({"request_key": "abc"}, {"other": 1}):
+		failed, message, b = draft({**GOOD, **extra})
+		assert failed and "Unknown argument" in message and not [c for c in b.calls if c[0] == "create_draft"]
+	schema = tools.DEFINITIONS["create_draft"]["inputSchema"]
+	assert set(schema["properties"]) == {"doctype", "values"} and "request_key" not in str(
+		tools.DEFINITIONS["create_draft"]
+	)
 
 
 def test_a_lone_surrogate_is_escaped_instead_of_breaking_the_utf8_encoding():

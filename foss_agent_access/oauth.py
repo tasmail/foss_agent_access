@@ -116,6 +116,8 @@ def begin_authorization(params, user, store, now=None):
 	scopes = flat.get("scope", config.DEFAULT_SCOPE).split(" ")
 	if not scopes or not set(scopes) <= set(config.SCOPES) or len(set(scopes)) != len(scopes):
 		return refuse("invalid_scope", "Unknown or repeated scope")
+	if user not in (None, "", "Guest") and not store.user_allowed(user):
+		return refuse("access_denied", "Your account is not allowed to connect an assistant")
 	if "none" in flat.get("prompt", "").split(" "):
 		return refuse(
 			"login_required" if user in (None, "", "Guest") else "consent_required", "Consent is always asked"
@@ -159,6 +161,15 @@ def decide(form, user, store, now=None):
 	if client is None or not redirect_allowed(client, pending["redirect_uri"]):
 		return error("invalid_request", "The client is no longer registered")
 	redirect_uri, state = pending["redirect_uri"], pending["state"]
+	if flat["decision"] == "approve" and not store.user_allowed(user):
+		return _redirect_error(
+			base,
+			redirect_uri,
+			state,
+			"access_denied",
+			"Your account is not allowed to connect an assistant",
+			303,
+		)
 	if flat["decision"] == "deny":
 		return _redirect_error(base, redirect_uri, state, "access_denied", "The user denied the request", 303)
 	ident = tokens.new_id()
@@ -244,7 +255,7 @@ def _redeem_code(flat, client, base, store, now):
 		or not redirect_allowed(client, row["redirect_uri"])
 		or not tokens.valid_pkce_value(verifier)
 		or not tokens.equal(tokens.s256(verifier), row["code_challenge"])
-		or not store.user_enabled(row["user"])
+		or not store.user_allowed(row["user"])
 	):
 		return invalid
 	if flat.get("resource", row["resource"]) != row["resource"] or row["resource"] != resource_url(base):
@@ -293,7 +304,7 @@ def _refresh(flat, client, base, store, now):
 	if (
 		now > grant["refresh_expires"]
 		or now - grant["last_used"] > config.REFRESH_IDLE
-		or not store.user_enabled(grant["user"])
+		or not store.user_allowed(grant["user"])
 	):
 		store.revoke_grant(ident)
 		return invalid
@@ -363,7 +374,7 @@ def authenticate(presented, store, base, now=None):
 		or now > grant["access_expires"]
 		or grant["resource"] != resource_url(base)
 		or find_client(grant["client_id"], store) is None
-		or not store.user_enabled(grant["user"])
+		or not store.user_allowed(grant["user"])
 	):
 		return None
 	return grant

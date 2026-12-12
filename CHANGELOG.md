@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Policy and drafts (A4): the policy table and the roles that may connect (in the settings), `create_draft`, scope enforcement
+  with `insufficient_scope`, the call-time check for types with external effects.
+
 - Pages (A5): the consent page and "Connected assistants" as website pages in Ukrainian and English, a Disconnect route,
   security headers for the pages, a portal menu link, revoke of every grant on uninstall.
 
