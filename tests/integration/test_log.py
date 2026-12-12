@@ -107,3 +107,49 @@ def test_a_tool_call_through_the_protocol_writes_one_log_row_with_no_arguments()
 	)
 	assert "SECRET-FILTER-VALUE" not in json.dumps(rows, default=str)
 	frappe.db.sql("delete from `tabAgent Access Log`")
+
+
+def draft_call(store, user, values, key=None):
+	arguments = {"doctype": "Faa Order", "values": values}
+	if key:
+		arguments["request_key"] = key
+	body = json.dumps(
+		{
+			"jsonrpc": "2.0",
+			"id": 1,
+			"method": "tools/call",
+			"params": {"name": "create_draft", "arguments": arguments},
+		}
+	).encode()
+	context = mcp_context(user, store)
+	reply = mcp_protocol.serve(
+		mcp_protocol.McpRequest("POST", {"Accept": "*/*"}, body, "application/json"), context
+	)
+	return reply.status, json.loads(reply.body)
+
+
+def test_a_request_key_makes_one_draft_per_connection_and_a_failed_draft_gives_it_back_and_the_hourly_cap_holds():
+	from foss_agent_access import config
+
+	enable_module()
+	store = FrappeStore()
+	frappe.set_user(email("bob"))
+	key = "k-" + frappe.generate_hash(length=6)
+	before = frappe.db.count("Faa Order")
+	first = draft_call(store, "bob", {"customer": "C1"}, key)[1]["result"]
+	second = draft_call(store, "bob", {"customer": "C1"}, key)[1]["result"]
+	assert (
+		first["isError"] is False
+		and second["isError"] is True
+		and "already made" in second["content"][0]["text"]
+	)
+	assert frappe.db.count("Faa Order") == before + 1
+	other = "k-" + frappe.generate_hash(length=6)
+	assert draft_call(store, "bob", {"nope": 1}, other)[1]["result"]["isError"] is True  # refused
+	assert (
+		draft_call(store, "bob", {"customer": "C1"}, other)[1]["result"]["isError"] is False
+	)  # the key was given back
+	statuses = []
+	for _ in range(config.DRAFTS_PER_HOUR + 1):
+		statuses.append(draft_call(store, "bob", {"customer": "C1"})[0])
+	assert statuses[-1] == 429 and 429 not in statuses[:-1][:5]

@@ -32,6 +32,9 @@ export TOKEN=$BASE/api/method/foss_agent_access.api.token
    tick **Loopback** (any port then works for that address, host and path stay exact). Copy its generated client id (it starts
    with `aac_`).
 
+6. For the CORS check create a second client, `QA browser client`, with the redirect address `https://app.example/callback`
+   (https, not loopback). Its origin `https://app.example` is then a registered browser origin.
+
 ## 2. Look at the metadata (checks 1, 2)
 
 ```
@@ -258,7 +261,7 @@ Run the burst checks (15) last and wait two minutes afterwards.
 | 5 | Authorize without `code_challenge`, with `plain`, with `response_type=token` (edit the printed address); approve with S256 | an error redirect with `state` and `iss` (a plain error page when the redirect address is not registered); the approved flow ends with `code`, `state`, `iss` |
 | 5a | A wrong or missing verifier, a wrong `redirect_uri`, an expired code, a second use of a code (`form` then `curl` it twice); a challenge of 42 or 129 characters; an omitted or `[::1]` `redirect_uri`; an unknown `client_id`; a Deny | each failed redemption burns the code (`invalid_grant`); a second use revokes the grant minted from it; OAuth errors with status 400, never a 500; Deny carries `state` and `iss`; token answers carry `Cache-Control: no-store` and `Pragma: no-cache` |
 | 5a (consent POST) | POST `/api/method/foss_agent_access.api.consent` with `curl`: (a) a cookie session and no CSRF token; (b) only a bearer token; (c) cookie, CSRF token and bearer | (a) 400 (Frappe's CSRF refusal); (b) 401 (Frappe rejects the bearer before the route: our token is not accepted off the MCP path); (c) 401 as well. Never a code |
-| 5a (CORS) | `curl -si -X OPTIONS $TOKEN -H 'Origin: https://<a registered https origin>' -H 'Access-Control-Request-Method: POST'`, then the same with `Origin: https://evil.example` | the registered origin gets its own origin back and no credentials header; the other gets none; `Vary: Origin` on both |
+| 5a (CORS) | `curl -si -X OPTIONS $TOKEN -H 'Origin: https://app.example' -H 'Access-Control-Request-Method: POST'`, then the same with `Origin: https://evil.example`; the registered origin is `https://app.example` (from the `QA browser client`) | the registered origin gets its own origin back and no credentials header; the other gets none; `Vary: Origin` on both |
 | 6 | Connect twice with the same user; set `skip_authorization` in Frappe's OAuth settings; add `&prompt=consent` | the consent page is shown every time; `&prompt=none` returns `consent_required` (or `login_required` when signed out) |
 | 7 | Wait over 60 seconds before redeeming a code | `invalid_grant` |
 | 8 | See "Check 8" below | |
@@ -310,8 +313,8 @@ Expect the first `refresh` to answer 200 and the reuse to answer 400 `invalid_gr
 age a connection, back-date it (the grant is `faa...` in the list; use a throwaway site):
 
 ```
-bench --site SITE mariadb -e "update \`tabAgent Access Grant\` set last_used = last_used - 8*86400"      # idle for 8 days
-bench --site SITE mariadb -e "update \`tabAgent Access Grant\` set refresh_expires = unix_timestamp() - 1" # past 30 days
+bench --site SITE mariadb -e "set sql_safe_updates=0; update \`tabAgent Access Grant\` set last_used = last_used - 8*86400"      # idle for 8 days
+bench --site SITE mariadb -e "set sql_safe_updates=0; update \`tabAgent Access Grant\` set refresh_expires = unix_timestamp() - 1" # past 30 days
 python3 connect.py refresh                                  # 400 invalid_grant, and the grant is revoked
 ```
 
@@ -323,7 +326,7 @@ Make a few tool calls, open `Agent Access Log`: one row per call with the user, 
 names of the filter fields, `ok`, `error` or `limited`, the duration and the address, and **no arguments or results**. Then:
 
 ```
-bench --site SITE mariadb -e "update \`tabAgent Access Log\` set creation = date_sub(now(), interval 100 day)"
+bench --site SITE mariadb -e "set sql_safe_updates=0; update \`tabAgent Access Log\` set creation = date_sub(now(), interval 100 day)"
 bench --site SITE execute foss_agent_access.retention.clean
 bench --site SITE mariadb -e "select count(*) from \`tabAgent Access Log\`"      # 0
 ```
@@ -339,9 +342,16 @@ for i in $(seq 61); do python3 connect.py call tools/call '{"name":"search_docty
 # per-call caps: 50 rows and 256 KB; ask for more
 python3 connect.py call tools/call '{"name":"list_documents","arguments":{"doctype":"Item","limit":50,"fields":["name"]}}'
 python3 connect.py call tools/call '{"name":"list_documents","arguments":{"doctype":"Item","limit":51}}'      # a tool error: limit
-# the daily budget of 5,000 rows (it can overshoot by up to one result of 50 rows): read pages until the message appears
-for s in $(seq 0 50 6000); do python3 connect.py call tools/call "{\"name\":\"list_documents\",\"arguments\":{\"doctype\":\"Item\",\"limit\":50,\"start\":$s,\"fields\":[\"name\"]}}" | tail -1 | cut -c1-120; done
-# drafts: 31 in an hour from one connection are refused; the same request_key within 10 minutes makes one draft
+# the daily budget of 5,000 rows (it can overshoot by up to one result of 50 rows): the same page of 50 rows 101 times,
+# paced under the 60 calls a minute (about two minutes), then look for the message
+for i in $(seq 101); do python3 connect.py call tools/call '{"name":"list_documents","arguments":{"doctype":"Item","limit":50,"fields":["name"]}}' | tail -1 | cut -c1-90; sleep 1.2; done | grep -c "daily limit"
+# (the site needs at least 50 Items; otherwise each page returns fewer rows and more calls are needed)
+# drafts: 31 in an hour from one connection; the 31st is 429 (use your own values; keys differ so that none is a duplicate)
+export DRAFT='"doctype":"Material Request","values":{"material_request_type":"Purchase","items":[{"item_code":"<an item>","qty":1}]}'
+for i in $(seq 31); do python3 connect.py call tools/call "{\"name\":\"create_draft\",\"arguments\":{$DRAFT,\"request_key\":\"k$i\"}}" | head -1; done
+# the same request_key twice within 10 minutes makes one draft; a draft that failed gives its key back
+python3 connect.py call tools/call "{\"name\":\"create_draft\",\"arguments\":{$DRAFT,\"request_key\":\"same\"}}" | tail -1 | cut -c1-120
+python3 connect.py call tools/call "{\"name\":\"create_draft\",\"arguments\":{$DRAFT,\"request_key\":\"same\"}}" | tail -1 | cut -c1-120   # "already made"
 # the guest routes: 30 requests a minute per address (valid ones); 600 for the whole site
 for i in $(seq 40); do curl -s -o /dev/null -w "%{http_code}\n" "<the address printed by connect.py start>"; done | sort | uniq -c
 ```
@@ -359,19 +369,30 @@ With Redis stopped, tool calls fail closed (an error) and the token route answer
 Concurrent redemption of one code (after `connect.py start`, approving, and `connect.py form '<address>'`):
 
 ```
-for i in 1 2; do (curl -s -o /dev/null -w "%{http_code}\n" -X POST --data @$HOME/.qa-form $TOKEN &) ; done; sleep 2
-python3 connect.py call ping '{}'
+for i in 1 2; do curl -s -o $HOME/.qa-race-$i -w "%{http_code}\n" -X POST --data @$HOME/.qa-form $TOKEN & done; wait
+for i in 1 2; do python3 -c "import json; d=json.load(open('$HOME/.qa-race-$i')); print(d.get('error', 'token issued'))"; done
+bench --site SITE mariadb -e "select name, revoked from \`tabAgent Access Grant\`"
+rm -f $HOME/.qa-race-*
 ```
 
-Expect one `200` and one `400` (`invalid_grant`), and then the grant is revoked (the access token from the winner answers 401: it was
-made from a code that was redeemed twice; with the access token from the winner you cannot call). Concurrent refresh:
-`python3 connect.py refreshform`, then the same loop against `--data @$HOME/.qa-refresh-form`: one 200, one 400, and the
-grant is revoked. Also: the user's IP restriction applies to a token login (set an allowed address on the user and call from
-another); the DocType import ran on `bench migrate`. After each step look at `Error Log` for entries titled
-`Agent Access tool error`: validation failures must not produce any.
+Expect one `200` and one `400`; the two lines say `token issued` and `invalid_grant`; the grant row has `revoked = 1`: a code that
+was redeemed twice ends the grant that the first redemption made, even if the first answer reached the assistant. Concurrent
+refresh: `python3 connect.py refreshform`, then the same loop against `--data @$HOME/.qa-refresh-form` (replace `$HOME/.qa-form`):
+one 200 and one 400, and the grant row is revoked. What this proves is that a refresh token can be used by only one request: the
+other is treated as a reuse and ends the grant (the access token from before the race is dead anyway, so its 401 shows nothing
+more). Also: the user's IP restriction applies to a token login (set an allowed address on the user and call from another); the
+DocType import ran on `bench migrate`. After each step look at `Error Log` for entries titled `Agent Access tool error`:
+validation failures must not produce any.
 
 ## 8. Clean up
 
-In this order: delete the `QA client` (it revokes its grants and drops its codes), then switch the module off, then delete the
-throwaway users (a user cannot be deleted while a grant row names them), then the rules and the role, and last delete
-`~/.qa-*`. The log keeps the user's e-mail as text for its retention period; delete the rows if that matters.
+In this order: delete the grant and code rows (deleting a client revokes its grants but leaves the rows, and a user cannot be
+deleted while a grant row names them):
+
+```
+bench --site SITE mariadb -e "set sql_safe_updates=0; delete from \`tabAgent Access Grant\`; delete from \`tabAgent Access Code\`"
+```
+
+then delete the `QA client` and the `QA browser client`, switch the module off, delete the throwaway users, the rules and the
+role, and last delete `~/.qa-*`. The log keeps the user's e-mail as text for its retention period; delete the rows if that
+matters.

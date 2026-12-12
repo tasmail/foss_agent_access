@@ -237,3 +237,18 @@ def test_the_retention_setting_is_checked_when_saved():
 		assert retention.setting_problem(good) is None, good
 	for bad in (0, -1, 3651, 7000, "abc", "0", 1.5e9, []):
 		assert retention.setting_problem(bad), bad
+
+
+def test_the_site_wide_guest_bucket_is_per_route_and_the_counters_keep_their_expiry():
+	counter = FakeStore()
+	for i in range(config.GUEST_PER_MINUTE):
+		limits.guest_wait(counter, "token", NOW, f"10.1.{i // 250}.{i % 250}")
+	assert limits.guest_wait(counter, "token", NOW, "10.9.9.9") > 0  # the site is full for this route
+	assert limits.guest_wait(counter, "authorize", NOW, "10.9.9.9") == 0  # not for another
+	assert limits.guest_wait(counter, "refresh", NOW, "10.9.9.9") == 0
+	limits.add_rows(counter, GRANT, 5, NOW)
+	assert limits.rows_left(counter, GRANT, NOW) == config.ROWS_PER_DAY - 5
+	rows_keys = [k for k in counter.ttls if k.startswith("rows:")]
+	assert rows_keys and all(counter.ttls[k] == 2 * 86400 for k in rows_keys)
+	site_keys = [k for k in counter.ttls if k.startswith("guest:token:") and k.count(":") == 2]
+	assert site_keys and all(counter.ttls[k] == 120 for k in site_keys)
