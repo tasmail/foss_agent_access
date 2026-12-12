@@ -55,6 +55,19 @@ ACCESS_TTL = 60 * 60
 REFRESH_TTL = 30 * 24 * 60 * 60
 REFRESH_IDLE = 7 * 24 * 60 * 60
 CONSENT_TTL = 10 * 60
+# Limits (plan 6.4, D12): tool calls a minute per user and assistant, returned rows a day per grant (a call that starts
+# under the limit may overshoot it by up to one result, 50 rows), and requests a minute per guest route: per address and,
+# higher, for the whole site. A refresh with a well-formed token has a bucket of its own, so anonymous traffic cannot starve it.
+CALLS_PER_MINUTE = 60
+ROWS_PER_DAY = 5000
+GUEST_PER_MINUTE = 600
+GUEST_PER_IP_PER_MINUTE = 30
+DRAFTS_PER_HOUR = 30
+DRAFT_KEY_TTL = 600
+LOG_RETENTION_DAYS = 90
+LOG_DELETE_BATCH = 5000
+LOG_DELETE_BATCHES = 200
+
 # Used refresh hashes remembered per grant for reuse detection (64 hex characters and a newline each). An older one is
 # still refused, because only the current hash is accepted; it just no longer revokes the grant.
 RETIRED_KEEP = 64

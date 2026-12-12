@@ -24,6 +24,7 @@ class QueryDeadlockError(Exception):
 class FakeDB:
 	def __init__(self):
 		self.statements, self.rowcount, self.fail, self.rollbacks = [], 1, False, 0
+		self.commits, self.rowcounts = 0, []
 		self._cursor = types.SimpleNamespace()
 		self.values, self.lists, self.singles = {}, [], {}
 
@@ -31,7 +32,7 @@ class FakeDB:
 		self.statements.append((query, values))
 		if self.fail:
 			raise QueryDeadlockError
-		self._cursor.rowcount = self.rowcount
+		self._cursor.rowcount = self.rowcounts.pop(0) if self.rowcounts else self.rowcount
 		return self.sql_rows
 
 	def sql_list(self, query, values=()):
@@ -52,6 +53,9 @@ class FakeDB:
 
 	def rollback(self):
 		self.rollbacks += 1
+
+	def commit(self):
+		self.commits += 1
 
 
 class FakeCache:
@@ -299,6 +303,69 @@ def test_the_grants_of_a_user_are_the_live_ones_only_with_numbers_converted(fake
 	assert grants[0]["last_used"] == 5.0 and grants[0]["refresh_expires"] == 0.0 and grants[0]["name"] == "g1"
 	args, kwargs = frappe.get_all_rows[0]
 	assert args == ("Agent Access Grant",) and kwargs["filters"] == {"user": "a@example.com", "revoked": 0}
+
+
+def test_a_counter_adds_in_the_cache_and_sets_its_expiry_once(fake):
+	frappe, store = fake
+	calls = []
+	frappe.cache.incrby = lambda key, amount: (
+		calls.append(("incrby", key, amount)) or sum(c[2] for c in calls if c[0] == "incrby")
+	)
+	frappe.cache.expire = lambda key, ttl: calls.append(("expire", key, ttl))
+	assert store.incr("k", 1, 120) == 1
+	assert store.incr("k", 1, 120) == 2
+	assert store.incr("k", 0, 120) == 2
+	assert [c[0] for c in calls].count("expire") == 1 and calls[1] == (
+		"expire",
+		b"site|agent_access_limit:k",
+		120,
+	)
+
+
+def test_log_rows_are_inserted_and_the_retention_setting_is_read(fake):
+	frappe, store = fake
+	store.add_log({"user": "a", "tool": "t"})
+	assert frappe.inserted[-1] == {"doctype": "Agent Access Log", "user": "a", "tool": "t"}
+	frappe.db.singles = {"log_retention_days": 30}
+	assert store.get_retention_days() == 30
+
+
+def test_old_log_rows_are_deleted_in_committed_batches_until_a_short_batch(fake):
+	frappe, store = fake
+	frappe.utils = types.SimpleNamespace(
+		add_days=lambda moment, days: ("cutoff", moment, days), now_datetime=lambda: "now"
+	)
+	frappe.db.rowcounts = [5000, 5000, 120]
+	store.delete_logs_older_than(30)
+	deletes = [s for s in frappe.db.statements if "delete from `tabAgent Access Log`" in str(s[0])]
+	assert len(deletes) == 3 and frappe.db.commits == 3
+	assert deletes[0] == (
+		"delete from `tabAgent Access Log` where creation < %s limit 5000",
+		("cutoff", "now", -30),
+	)
+
+
+def test_the_deletion_run_is_capped_and_a_clean_table_costs_one_statement(fake):
+	frappe, store = fake
+	frappe.utils = types.SimpleNamespace(add_days=lambda moment, days: "cutoff", now_datetime=lambda: "now")
+	frappe.db.rowcount = 5000  # always a full batch
+	store.delete_logs_older_than(90)
+	assert (
+		len([s for s in frappe.db.statements if "delete from" in str(s[0])]) == 200
+		and frappe.db.commits == 200
+	)
+	frappe.db.statements.clear()
+	frappe.db.rowcount, frappe.db.commits = 0, 0
+	store.delete_logs_older_than(90)
+	assert len(frappe.db.statements) == 1 and frappe.db.commits == 1
+
+
+def test_a_grant_read_from_the_database_carries_its_name(fake):
+	frappe, store = fake
+	frappe.db.values[("Agent Access Grant", "g9")] = Row(
+		revoked=0, access_expires="1", refresh_expires="2", last_used="3"
+	)
+	assert store.get_grant("g9")["name"] == "g9"
 
 
 def test_the_full_name_comes_from_frappe(fake):

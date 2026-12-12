@@ -58,6 +58,11 @@ def defined_functions(module_path):
 	return {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
 
 
+def test_the_daily_job_exists_and_nothing_else_is_scheduled():
+	assert hooks.scheduler_events == {"daily": ["foss_agent_access.retention.clean"]}
+	assert "clean" in defined_functions("retention")
+
+
 def test_every_hook_target_exists():
 	for name in ("after_request", "before_request", "auth_hooks", "before_uninstall"):
 		for dotted in getattr(hooks, name, []):

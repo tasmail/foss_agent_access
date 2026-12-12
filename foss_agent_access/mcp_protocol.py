@@ -10,9 +10,10 @@ result, never an unhandled exception.
 import base64
 import binascii
 import json
+import time
 from dataclasses import dataclass
 
-from foss_agent_access import __version__, config, metadata, policy, tools
+from foss_agent_access import __version__, audit, config, limits, metadata, policy, tools
 from foss_agent_access.reply import NO_STORE, Reply, json_reply
 
 LATEST = "2026-07-28"
@@ -63,6 +64,9 @@ class McpContext:
 	allowed_origins: object  # a callable returning a set, asked only when an Origin header is present
 	policy: object = None  # `policy.Policy`; none means nothing is allowed
 	roles: frozenset = frozenset()
+	counter: object = None  # `incr(key, amount, ttl)`: see `limits.py`
+	log: object = None  # called with a log row
+	ip: str = ""
 	client_name: str = ""
 
 
@@ -239,6 +243,68 @@ def require_scope(context, scope):
 		)
 
 
+def _value(item):
+	"""A context value that may be given lazily (a callable), so that nothing is looked up for a call that is refused."""
+	return item() if callable(item) else item
+
+
+def _call_tool(context, name, arguments):
+	"""Run a tool inside the limits and write its log row; the cheap limiter runs before anything is looked up."""
+	started, now = time.monotonic(), time.time()
+	grant, counter = context.grant, context.counter
+	try:
+		limits.check_call(counter, grant, now)
+		if name in tools.DRAFT_TOOLS:
+			limits.check_draft(counter, grant, now)
+	except limits.Limited as error:
+		if limits.once_per_window(counter, "limitedlog", grant, now):
+			_log(context, name, tools.summary(name, arguments, None), "limited", started)
+		raise McpError(
+			INVALID_REQUEST, "Too many requests", 429, headers={"Retry-After": str(error.retry_after)}
+		) from None
+	if limits.rows_left(counter, grant, now) <= 0 and name not in tools.DRAFT_TOOLS:
+		if limits.once_per_window(counter, "limitedlog", grant, now):
+			_log(context, name, tools.summary(name, arguments, None), "limited", started)
+		return {
+			"content": [{"type": "text", "text": "The daily limit of rows for this connection is reached"}],
+			"isError": True,
+		}
+	key = arguments.get("request_key") if isinstance(arguments, dict) and name in tools.DRAFT_TOOLS else None
+	if isinstance(key, str) and key and limits.seen_key(counter, grant, key, now):
+		return {
+			"content": [
+				{
+					"type": "text",
+					"text": "A draft with this request_key was already made in the last 10 minutes",
+				}
+			],
+			"isError": True,
+		}
+	access = policy.Access(
+		_value(context.policy) or policy.Policy(),
+		frozenset(_value(context.roles)),
+		frozenset(scopes_of(grant)),
+		_value(context.client_name),
+	)
+	try:
+		result, summary = tools.run(context.backend, name, arguments, access)
+	except Exception:  # noqa: BLE001 - logged as an error, then answered like any failed tool
+		if isinstance(key, str) and key:
+			limits.release_key(counter, grant, key)
+		_log(context, name, tools.summary(name, arguments, None), "error", started)
+		return {"content": [{"type": "text", "text": "The request could not be completed"}], "isError": True}
+	if isinstance(key, str) and key and result["isError"]:
+		limits.release_key(counter, grant, key)
+	if not result["isError"]:
+		limits.add_rows(counter, grant, summary["row_count"], now)
+	_log(context, name, summary, "error" if result["isError"] else "ok", started)
+	return result
+
+
+def _log(context, name, summary, outcome, started):
+	context.log(audit.entry(context.grant, name, summary, outcome, started, time.monotonic(), context.ip))
+
+
 def _dispatch(method, params, version, context):
 	if method == "initialize" and version == LEGACY:
 		if (
@@ -268,7 +334,8 @@ def _dispatch(method, params, version, context):
 		require_scope(context, "agent.read")
 		return {
 			"tools": tools.definitions(
-				scopes_of(context.grant), policy.can_draft(context.policy or policy.Policy(), context.roles)
+				scopes_of(context.grant),
+				policy.can_draft(_value(context.policy) or policy.Policy(), _value(context.roles)),
 			),
 			"ttlMs": 3_600_000,
 			"cacheScope": "private",
@@ -280,11 +347,5 @@ def _dispatch(method, params, version, context):
 			raise McpError(INVALID_PARAMS, "tools/call needs the name of a tool and an object of arguments")
 		if name in tools.DRAFT_TOOLS:
 			require_scope(context, "agent.draft")
-		access = policy.Access(
-			context.policy or policy.Policy(),
-			frozenset(context.roles),
-			frozenset(scopes_of(context.grant)),
-			context.client_name,
-		)
-		return tools.call(context.backend, name, arguments, access)
+		return _call_tool(context, name, arguments)
 	raise McpError(METHOD_NOT_FOUND, "Unknown MCP method", 200)

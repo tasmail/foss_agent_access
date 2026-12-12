@@ -637,14 +637,13 @@ def test_the_draft_tool_is_hidden_when_no_draft_rule_applies_to_the_user():
 	assert "create_draft" not in [d["name"] for d in tools.definitions({"agent.read"}, can_draft=True)]
 
 
-def test_no_extra_argument_is_accepted_and_no_request_key_is_advertised_before_it_works():
-	for extra in ({"request_key": "abc"}, {"other": 1}):
-		failed, message, b = draft({**GOOD, **extra})
-		assert failed and "Unknown argument" in message and not [c for c in b.calls if c[0] == "create_draft"]
+def test_the_request_key_is_accepted_and_advertised_because_the_endpoint_implements_it():
+	failed, _, _ = draft({**GOOD, "request_key": "abc"})
+	assert not failed
+	failed, message, b = draft({**GOOD, "other": 1})
+	assert failed and "Unknown argument" in message and not [c for c in b.calls if c[0] == "create_draft"]
 	schema = tools.DEFINITIONS["create_draft"]["inputSchema"]
-	assert set(schema["properties"]) == {"doctype", "values"} and "request_key" not in str(
-		tools.DEFINITIONS["create_draft"]
-	)
+	assert set(schema["properties"]) == {"doctype", "values", "request_key"}
 
 
 def test_a_lone_surrogate_is_escaped_instead_of_breaking_the_utf8_encoding():

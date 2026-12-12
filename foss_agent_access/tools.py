@@ -336,6 +336,10 @@ DEFINITIONS["create_draft"] = {
 		"properties": {
 			"doctype": _DOCTYPE,
 			"values": {"type": "object"},
+			"request_key": {
+				"type": "string",
+				"description": "Optional. The same key within 10 minutes will not create a second draft.",
+			},
 		},
 		"required": ["doctype", "values"],
 		"additionalProperties": False,
@@ -397,7 +401,7 @@ def _draft_row(row, fields):
 
 
 def create_draft(backend, args, access):
-	args = _arguments(args, ("doctype", "values"))
+	args = _arguments(args, ("doctype", "values", "request_key"))
 	info = _info(backend, _text(args, "doctype", True), access, "draft")
 	problem = policy.draft_problem(info)
 	if problem:
@@ -461,13 +465,46 @@ def definitions(scopes, can_draft=True):
 	]
 
 
-def call(backend, name, args, access):
-	"""Run a tool; returns an MCP tool result. A `ToolError` is a failed tool result the assistant can read."""
+EMPTY_SUMMARY = {"document_type": None, "record_name": None, "row_count": 0, "filter_fields": ""}
+
+
+def summary(name, args, data):
+	"""What the log may keep of a call: the type, the record name, how many rows came back and the names (never the
+	values) of the filter fields. Never the arguments or the result, and nothing at all of a call that failed: its
+	arguments are free text from the assistant. A call that succeeded was validated, so its filter fields are real ones."""
+	if not data:
+		return dict(EMPTY_SUMMARY)
+	args = args if isinstance(args, dict) else {}
+	filters = args.get("filters")
+	if isinstance(filters, dict):
+		fields = list(filters)
+	elif isinstance(filters, list):
+		fields = [f[0] for f in filters if isinstance(f, (list, tuple)) and f]
+	else:
+		fields = []
+	record = data.get("name") or (data.get("document") or {}).get("name")
+	rows = len(data["rows"]) if "rows" in data else 1 if name == "get_document" else 0
+	doctype = data.get("doctype")
+	return {
+		"document_type": doctype[:140] if isinstance(doctype, str) else None,
+		"record_name": record[:140] if isinstance(record, str) else None,
+		"row_count": rows,
+		"filter_fields": ", ".join(str(f)[:140] for f in fields[:MAX_FILTERS]),
+	}
+
+
+def run(backend, name, args, access):
+	"""Run a tool: the MCP tool result and the log summary. A `ToolError` is a failed result the assistant can read."""
 	try:
 		data = HANDLERS[name](backend, args, access)
 	except ToolError as error:
-		return {"content": [{"type": "text", "text": str(error)}], "isError": True}
-	return {
+		return {"content": [{"type": "text", "text": str(error)}], "isError": True}, summary(name, args, None)
+	result = {
 		"content": [{"type": "text", "text": dumps(data)}],
 		"isError": False,
 	}
+	return result, summary(name, args, data)
+
+
+def call(backend, name, args, access):
+	return run(backend, name, args, access)[0]

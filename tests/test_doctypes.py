@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 DOCTYPES = Path(__file__).resolve().parent.parent / "foss_agent_access" / "agent_access" / "doctype"
-FIELD_TYPES = {"Check", "Data", "Float", "Link", "Small Text", "Table"}
+FIELD_TYPES = {"Check", "Data", "Float", "Int", "Link", "Small Text", "Table"}
 NAMES = {
 	"agent_access_settings": "Agent Access Settings",
 	"agent_access_client": "Agent Access Client",
@@ -13,6 +13,7 @@ NAMES = {
 	"agent_access_code": "Agent Access Code",
 	"agent_access_role": "Agent Access Role",
 	"agent_access_rule": "Agent Access Rule",
+	"agent_access_log": "Agent Access Log",
 }
 
 
@@ -60,7 +61,7 @@ def test_the_settings_are_a_single_switch_off_by_default():
 	doc = load("agent_access_settings")
 	assert doc["issingle"] == 1
 	fields = {f["fieldname"]: f for f in doc["fields"]}
-	assert set(fields) == {"enabled", "public_address", "connect_roles", "rules"}
+	assert set(fields) == {"enabled", "public_address", "connect_roles", "rules", "log_retention_days"}
 	assert (
 		fields["connect_roles"]["options"] == "Agent Access Role"
 		and fields["rules"]["options"] == "Agent Access Rule"
@@ -93,3 +94,45 @@ def test_the_policy_rows_are_child_tables_with_role_type_read_and_draft():
 	assert fields["read"]["default"] == "1" and fields["draft"]["default"] == "0"
 	role = load("agent_access_role")
 	assert role["istable"] == 1 and [f["fieldname"] for f in role["fields"]] == ["role"]
+
+
+def test_the_log_has_no_field_for_arguments_or_results_and_cannot_be_edited():
+	doc = load("agent_access_log")
+	names = {f["fieldname"] for f in doc["fields"]}
+	assert {
+		"user",
+		"client_id",
+		"tool",
+		"document_type",
+		"record_name",
+		"row_count",
+		"filter_fields",
+		"result",
+		"duration_ms",
+		"client_ip",
+	} == names
+	assert not names & {
+		"arguments",
+		"args",
+		"result_data",
+		"response",
+		"values",
+		"filters",
+		"data",
+		"content",
+	}
+	assert all(f["read_only"] == 1 for f in doc["fields"])
+	for permission in doc["permissions"]:
+		assert not (set(permission) & {"create", "write", "submit", "import", "share"})
+
+
+def test_the_retention_setting_defaults_to_90_days():
+	fields = {f["fieldname"]: f for f in load("agent_access_settings")["fields"]}
+	assert (
+		fields["log_retention_days"]["fieldtype"] == "Int" and fields["log_retention_days"]["default"] == "90"
+	)
+
+
+def test_the_log_user_is_plain_text_so_that_a_user_can_be_deleted_before_the_rows_expire():
+	user = next(f for f in load("agent_access_log")["fields"] if f["fieldname"] == "user")
+	assert user["fieldtype"] == "Data" and "options" not in user

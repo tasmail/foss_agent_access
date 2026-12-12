@@ -8,8 +8,8 @@ A2): the settings switch (off by default), the tables for clients, grants and co
 and clients an administrator adds, the metadata documents (RFC 9728, RFC 8414) with their well-known paths, the authorization
 endpoint handing over to the consent page, the token endpoint with refresh rotation and reuse detection, revocation, CORS for registered
 browser origins, and token confinement: our access token is accepted on the MCP endpoint path only, where the MCP endpoint (work package
-A3, below) serves read tools and a draft tool; the consent and "Connected assistants" pages are website pages (A5). Not built: the log
-and the request limits.
+A3, below) serves read tools and a draft tool; the consent and "Connected assistants" pages are website pages (A5). The log and the limits are in
+place (A6). Still missing: everything outside this repository (release, documentation, marketplace listing).
 
 The plan, the decisions and the work packages are in `docs/mcp/plan.md` of the infrastructure repository `tasmail/erpnext-infra`.
 Built here: work packages A1, A2, A3, A5 and A4. The log and limits (A6) and everything outside this repository are not part
@@ -76,6 +76,28 @@ and from the settings form (a button for desk users). A consent POST that fails 
 the module was switched off) goes back to the consent page, which says so in words. A stale CSRF token is refused by
 Frappe itself with its own page.
 
+## Log and limits (work package A6)
+
+Every tool call writes one row to `Agent Access Log` (user, assistant, tool, type, record name, number of rows, the names of
+the filter fields, `ok`, `error` or `limited`, duration, client address): never the arguments, the filter values or the
+result, and nothing at all of a failed call's free text (a failed call has no type or fields in its row). The user is stored as
+text, so a user can be deleted while the rows stay. A failing log write (a missing table, say) never breaks a call: it is
+swallowed and reported to the Error Log once a minute. System Manager can read and delete rows; a daily job deletes rows older
+than the retention (a setting, 1 to 3650 days, 90 by default; a bad value is refused when the settings are saved) in batches of
+5,000 with a commit between them, so that no run holds a long transaction.
+
+Our own counters in the cache, since Frappe's rate limiter keys only on the address or a form field: 60 tool calls a minute per
+user and assistant (429 with `Retry-After`; the limited call is logged once a minute, not once per refused call); 5,000 returned
+rows a day per connection (a failed tool result; a call that starts under the limit may overshoot by up to one result of 50 rows);
+30 drafts an hour per connection, and a `request_key` (optional, per connection, 10 minutes) so that a retried draft makes one;
+and for the guest routes (authorize, token, revoke) 30 requests a minute per address and 600 for the whole site. Only requests that
+passed the cheap validation (a known client, a registered redirect, a well-formed token) are counted, a refresh with a well-formed
+token has a bucket of its own, `Retry-After` is the real number of seconds left, and an authorize request over the limit gets a
+small page, not JSON. The cheap limiter runs before the policy and the roles are looked up. Listing the tools and pinging are not
+calls. The numbers are constants in `config.py`. With Redis down tool calls fail closed (an error) and the token route answers 500.
+
+How to test it all on a site: `docs/qa-test.md`.
+
 ## OAuth layer: decisions worth knowing
 
 - Everything is off until an administrator enables it in `Agent Access Settings` with an https public address; every route
@@ -103,7 +125,7 @@ Frappe itself with its own page.
 
 The bench job of CI covers the permission-aware backend, the store (including the concurrency guards, the switch-off revoke, the
 DocType import and the draft rules). It calls the Python functions directly: it does not send HTTP requests. So these must be
-checked on a site first:
+checked on a site first (`docs/qa-test.md` has the steps):
 
 - the HTTP layer: the consent POST with a cookie session and no CSRF token, with an `Authorization` header, and with a stale
   token; the confinement of the token on every route; the response headers and CORS;

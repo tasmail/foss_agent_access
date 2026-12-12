@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Log and limits (A6): `Agent Access Log` without arguments or results, a daily retention job, per-user call limits, a daily
+  row budget per connection, site-wide caps on the guest routes; `docs/qa-test.md`.
+
 - Policy and drafts (A4): the policy table and the roles that may connect (in the settings), `create_draft`, scope enforcement
   with `insufficient_scope`, the call-time check for types with external effects.
 

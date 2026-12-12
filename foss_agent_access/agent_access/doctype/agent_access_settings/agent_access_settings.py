@@ -2,13 +2,16 @@ import frappe
 from frappe.model.document import Document
 from frappe.utils import get_url
 
-from foss_agent_access import metadata, policy
+from foss_agent_access import metadata, policy, retention
 from foss_agent_access.frappe_backend import FrappeBackend
 from foss_agent_access.store import FrappeStore
 
 
 class AgentAccessSettings(Document):
 	def validate(self):
+		problem = retention.setting_problem(self.log_retention_days)
+		if problem:
+			frappe.throw(problem)
 		self.check_rules()
 		if not self.enabled:
 			return

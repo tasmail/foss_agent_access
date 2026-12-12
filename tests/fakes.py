@@ -11,6 +11,8 @@ class FakeStore:
 		self.settings = Settings(enabled, public_address)
 		self.admin_clients = {}
 		self.pending, self.codes, self.grants = {}, {}, {}
+		self.counters, self.logs, self.deleted_before, self.retention_days = {}, [], None, None
+		self.ttls = {}
 		self.disabled_users = set()
 		self.full_names = {}
 		self.before_rotate = None  # a callable run between the read and the swap: a concurrent request
@@ -36,6 +38,20 @@ class FakeStore:
 			"loopback": loopback,
 			"added_by": added_by,
 		}
+
+	def incr(self, key, amount, ttl):
+		self.ttls[key] = ttl
+		self.counters[key] = self.counters.get(key, 0) + amount
+		return self.counters[key]
+
+	def add_log(self, entry):
+		self.logs.append(entry)
+
+	def get_retention_days(self):
+		return self.retention_days
+
+	def delete_logs_older_than(self, days):
+		self.deleted_before = days
 
 	def put_pending(self, request_id, data, ttl):
 		self.pending[request_id] = dict(data)
@@ -74,7 +90,7 @@ class FakeStore:
 
 	def get_grant(self, grant_name):
 		row = self.grants.get(grant_name)
-		return dict(row) if row else None
+		return {**row, "name": grant_name} if row else None
 
 	def rotate_refresh(self, grant_name, old_hash, access_hash, access_expires, refresh_hash, now):
 		if self.before_rotate:
