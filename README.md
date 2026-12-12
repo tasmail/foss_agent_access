@@ -7,12 +7,31 @@ Status: **not usable yet, nothing is installed on any site.** Built so far: the 
 A2): the settings switch (off by default), the tables for clients, grants and codes, the pinned list of known assistants (empty)
 and clients an administrator adds, the metadata documents (RFC 9728, RFC 8414) with their well-known paths, the authorization
 endpoint with a minimal consent page, the token endpoint with refresh rotation and reuse detection, revocation, CORS for registered
-browser origins, and token confinement: our access token is accepted on the MCP endpoint path only, where a protected stub answers
-401 or `{}`. Not built: the MCP protocol and the tools, the policy and role check, the designed consent and "Connected assistants"
+browser origins, and token confinement: our access token is accepted on the MCP endpoint path only, where the MCP endpoint (work package
+A3, below) serves five read-only tools. Not built: the policy and role check, the designed consent and "Connected assistants"
 pages, the log and the request limits.
 
 The plan, the decisions and the work packages are in `docs/mcp/plan.md` of the infrastructure repository `tasmail/erpnext-infra`.
 The skeleton is work package A1; everything else in the plan is not built.
+
+## MCP endpoint and read tools (work package A3)
+
+The MCP endpoint (`/api/method/foss_agent_access.mcp.handle`) speaks Streamable HTTP with JSON responses and JSON-RPC 2.0, for
+the protocol revisions 2025-11-25 (with `initialize`) and 2026-07-28 (`server/discover`, request metadata and headers, as
+Frappe v16's own MCP endpoint does it). There is no session, no GET stream, no SSE and no batch. It checks the `Origin`
+(the site itself or a registered assistant origin), the scope of the grant and the request, then runs a tool as the grant's
+user through Frappe's permission-aware calls.
+
+Tools, all read-only: `search_doctypes`, `get_doctype_schema`, `list_documents`, `get_document`, `count_documents`. Rules:
+a hard denylist of types that is never open (`policy.py`: users and roles, permissions, server and client scripts, settings,
+files, communications, the OAuth and own tables, and every type of the Core, Integrations, Email and Custom modules, every
+settings type and child table), externally authored content (Issue, Lead) closed by default, secrets and layout fields never
+returned, field names and operators from fixed lists (no free-text SQL), at most 50 rows, 10 filters and 256 KB of UTF-8 data per result (the data is then sent as a JSON text inside the JSON-RPC reply, where quotes and backslashes add a little),
+long texts cut (a result always holds its first row and says where to continue with `next_start`), results marked as untrusted data, Password fields of child tables removed too.
+Malformed JSON in a request body never reaches the endpoint: Frappe answers it with its own error page before any hook runs, so
+the JSON-RPC parse error covers only invalid UTF-8 and an empty body. A missing, closed and unreadable type give the same answer.
+Until the policy table of work package A4 exists, every type the user may read and that is not closed above is readable
+through a grant: do not use this state beyond a test site.
 
 ## OAuth layer: decisions worth knowing
 
@@ -67,5 +86,13 @@ pip install ruff==0.17.3 pytest==9.2.0 pytest-cov==7.1.0 tomli
 ruff check . && ruff format --check .
 pytest --cov
 ```
+
+The files that import Frappe (the permission-aware backend, the store, the DocTypes) are tested in a second CI job on a real
+bench (Frappe 15, MariaDB, Redis, Python 3.11): `tests/integration` creates its own document types, roles and users
+(`Faa ...`) and calls the real backend as different users: a user permission, an `if_owner` rule, a permlevel field, Password
+fields and child tables, and the OAuth store: the whole flow, two concurrent redemptions of one code and two concurrent refreshes,
+the switch-off revoke, the DocType import, `Prompt` naming and `rowcount`. To run them on your own bench:
+`FAA_SITE=<site> FAA_SITES_PATH=<bench>/sites python -m pytest apps/foss_agent_access/tests/integration` from the `sites`
+folder (a throwaway site only: the tests insert documents and commit).
 
 The rules for contributors are in `AGENTS.md`.

@@ -63,7 +63,9 @@ def test_the_token_and_revoke_routes_read_the_body_not_the_query():
 		assert "request.form" in body and "request.args" not in body and "form_dict" not in body
 
 
-def test_nothing_prints_or_logs_a_token():
+def test_nothing_prints_or_logs_and_only_the_tool_backend_writes_an_error_log():
 	for path in PACKAGE.rglob("*.py"):
 		source = path.read_text()
-		assert "print(" not in source and "log_error" not in source and "logger" not in source, path
+		assert "print(" not in source and "logger" not in source, path
+		if path.name != "frappe_backend.py":
+			assert "log_error" not in source, path

@@ -15,8 +15,18 @@ class Reply:
 	content_type: str = "application/json"
 
 
+def dumps(data):
+	"""JSON as UTF-8 text. A lone surrogate (valid in JSON as `\\ud800`, not encodable) falls back to ASCII escapes."""
+	text = json.dumps(data, separators=(",", ":"), ensure_ascii=False, default=str)
+	try:
+		text.encode("utf-8")
+	except UnicodeEncodeError:
+		return json.dumps(data, separators=(",", ":"), default=str)
+	return text
+
+
 def json_reply(data, status=200, no_store=False, headers=None):
-	reply = Reply(status, json.dumps(data, separators=(",", ":")), dict(headers or {}))
+	reply = Reply(status, dumps(data), dict(headers or {}))
 	if no_store:
 		reply.headers.update(NO_STORE)
 	return reply

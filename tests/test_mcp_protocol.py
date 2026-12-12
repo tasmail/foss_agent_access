@@ -1,0 +1,343 @@
+import base64
+import json
+
+import pytest
+
+from foss_agent_access import mcp_protocol as mcp
+from tests.fakes import FakeBackend, doctype, field
+
+BASE = "https://erp.example.com"
+
+
+class Headers(dict):
+	def get(self, name, default=None):
+		for key, value in self.items():
+			if key.lower() == name.lower():
+				return value
+		return default
+
+
+ORDER = doctype("Sales Order", [field("customer", "Link", options="Customer", in_list_view=1)])
+BACKEND = FakeBackend([ORDER], rows={"Sales Order": [{"name": "SO-1", "customer": "C"}]})
+
+
+def context(scope="agent.read", origins=()):
+	return mcp.McpContext(BASE, {"user": "a@example.com", "scope": scope}, BACKEND, lambda: set(origins))
+
+
+def post(
+	payload,
+	headers=None,
+	scope="agent.read",
+	content_type="application/json",
+	origins=(),
+	body=None,
+	method="POST",
+):
+	h = Headers({"Accept": "application/json, text/event-stream", **(headers or {})})
+	data = body if body is not None else json.dumps(payload).encode()
+	request = mcp.McpRequest(method, h, data, content_type)
+	reply = mcp.serve(request, context(scope, origins))
+	return reply, (json.loads(reply.body) if reply.body else None)
+
+
+def rpc(method, params=None, id=1, **extra):
+	message = {"jsonrpc": "2.0", "method": method, **extra}
+	if id is not None:
+		message["id"] = id
+	if params is not None:
+		message["params"] = params
+	return message
+
+
+INIT = {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "c", "version": "1"}}
+
+
+def modern(method, params=None, **kw):
+	"""A 2026-07-28 request with its metadata and headers."""
+	meta = {mcp.META_VERSION: mcp.LATEST, mcp.META_CAPABILITIES: {}}
+	params = {**(params or {}), "_meta": meta}
+	headers = {"MCP-Protocol-Version": mcp.LATEST, "Mcp-Method": method, **kw.pop("headers", {})}
+	return rpc(method, params, **kw), headers
+
+
+def test_initialize_negotiates_the_legacy_version_and_offers_tools_only():
+	reply, body = post(rpc("initialize", INIT))
+	assert (
+		reply.status == 200
+		and reply.headers["Cache-Control"] == "no-store"
+		and reply.content_type == "application/json"
+	)
+	result = body["result"]
+	assert body["id"] == 1 and result["protocolVersion"] == "2025-11-25"
+	assert result["capabilities"] == {"tools": {"listChanged": False}}
+	assert result["serverInfo"]["name"] == "foss_agent_access" and "untrusted" in result["instructions"]
+	assert "resultType" not in result
+	assert (
+		post(rpc("initialize", {**INIT, "protocolVersion": "1999-01-01"}))[1]["result"]["protocolVersion"]
+		== "2025-11-25"
+	)
+
+
+@pytest.mark.parametrize(
+	"params",
+	[None, {}, {"protocolVersion": "x"}, {**INIT, "clientInfo": {"name": "c"}}, {**INIT, "capabilities": []}],
+)
+def test_initialize_needs_its_parameters(params):
+	reply, body = post(rpc("initialize", params))
+	assert reply.status == 400 and body["error"]["code"] == mcp.INVALID_PARAMS
+
+
+def test_ping_notifications_and_unknown_methods():
+	assert post(rpc("ping"))[1]["result"] == {}
+	reply, body = post(rpc("notifications/initialized", id=None))
+	assert reply.status == 202 and reply.body == "" and body is None
+	reply, body = post(rpc("resources/list"))
+	assert reply.status == 200 and body["error"]["code"] == mcp.METHOD_NOT_FOUND and body["id"] == 1
+	assert post(rpc("tools/list", id="abc"))[1]["id"] == "abc"
+
+
+def test_tools_list_and_call_run_the_tools_as_the_grants_user():
+	body = post(rpc("tools/list"))[1]["result"]
+	assert [t["name"] for t in body["tools"]][:2] == [
+		"search_doctypes",
+		"get_doctype_schema",
+	] and "ttlMs" not in body
+	reply, body = post(
+		rpc(
+			"tools/call",
+			{"name": "list_documents", "arguments": {"doctype": "Sales Order", "fields": ["name"]}},
+		)
+	)
+	result = body["result"]
+	assert reply.status == 200 and result["isError"] is False
+	assert json.loads(result["content"][0]["text"])["rows"] == [{"name": "SO-1"}]
+
+
+def test_a_failed_tool_is_a_result_the_assistant_can_read_not_a_protocol_error():
+	reply, body = post(rpc("tools/call", {"name": "list_documents", "arguments": {"doctype": "User"}}))
+	assert (
+		reply.status == 200
+		and body["result"]["isError"] is True
+		and "not available" in body["result"]["content"][0]["text"]
+	)
+
+
+@pytest.mark.parametrize(
+	"params",
+	[
+		None,
+		{},
+		{"name": "delete_everything"},
+		{"name": 5},
+		{"name": "list_documents", "arguments": []},
+		{"name": "list_documents", "arguments": "x"},
+	],
+)
+def test_a_call_to_an_unknown_tool_or_with_bad_arguments_is_invalid_params(params):
+	reply, body = post(rpc("tools/call", params))
+	assert reply.status == 400 and body["error"]["code"] == mcp.INVALID_PARAMS
+
+
+def test_an_unexpected_failure_in_a_tool_is_a_failed_result_and_elsewhere_an_internal_error(monkeypatch):
+	def boom(*args):
+		raise RuntimeError("secret detail")
+
+	monkeypatch.setitem(mcp.tools.HANDLERS, "get_document", boom)
+	reply, body = post(rpc("tools/call", {"name": "get_document", "arguments": {}}))
+	assert reply.status == 200 and body["result"]["isError"] and "secret" not in reply.body
+	monkeypatch.setattr(mcp, "_dispatch", boom)
+	reply, body = post(rpc("ping"))
+	assert reply.status == 500 and body["error"]["code"] == mcp.INTERNAL_ERROR and "secret" not in reply.body
+
+
+def test_scopes_a_read_grant_reads_a_draft_grant_reads_too_and_a_grant_without_either_is_refused():
+	assert mcp.scopes_of({"scope": "agent.read"}) == {"agent.read"}
+	assert mcp.scopes_of({"scope": "agent.draft"}) == {"agent.draft", "agent.read"}
+	assert post(rpc("tools/list"), scope="agent.draft")[0].status == 200
+	for scope in ("", "other", None):
+		reply, _ = post(rpc("tools/list"), scope=scope)
+		assert reply.status == 403 and 'error="insufficient_scope"' in reply.headers["WWW-Authenticate"]
+		assert (
+			'scope="agent.read"' in reply.headers["WWW-Authenticate"]
+			and "resource_metadata=" in reply.headers["WWW-Authenticate"]
+		)
+		assert post(rpc("tools/call", {"name": "search_doctypes"}), scope=scope)[0].status == 403
+	assert post(rpc("ping"), scope="")[0].status == 200
+
+
+def test_only_post_with_json_and_a_json_accept_is_served():
+	reply, body = post(None, method="GET", body=b"")
+	assert (
+		reply.status == 405
+		and reply.headers["Allow"] == "POST"
+		and body["error"]["code"] == mcp.INVALID_REQUEST
+	)
+	for method in ("PUT", "DELETE", "OPTIONS"):
+		assert post(rpc("ping"), method=method)[0].status == 405
+	assert post(rpc("ping"), content_type="text/plain")[0].status == 415
+	assert post(rpc("ping"), content_type="")[0].status == 415
+	assert post(rpc("ping"), content_type="application/json; charset=utf-8")[0].status == 200
+	assert post(rpc("ping"), headers={"Accept": "text/event-stream"})[0].status == 406
+	assert post(rpc("ping"), headers={"Accept": "*/*"})[0].status == 200
+	assert post(rpc("ping"), headers={"Accept": "application/*"})[0].status == 200
+
+
+@pytest.mark.parametrize(
+	"body",
+	[
+		b"",
+		b"{",
+		b"\xff\xfe",
+		b"[]",
+		b"[1,2]",
+		b'"x"',
+		b"5",
+		b"null",
+		b'{"jsonrpc":"1.0","method":"ping","id":1}',
+		b'{"jsonrpc":"2.0","id":1}',
+		b'{"jsonrpc":"2.0","method":5,"id":1}',
+		b'{"jsonrpc":"2.0","method":"ping","id":1,"params":[]}',
+		b'{"jsonrpc":"2.0","method":"ping","id":[1]}',
+		b'{"jsonrpc":"2.0","method":"ping","id":1.5}',
+		b'{"jsonrpc":"2.0","method":"ping","id":1,"result":{}}',
+		b'{"jsonrpc":"2.0","method":"ping","id":1,"error":{}}',
+	],
+)
+def test_a_malformed_body_is_a_json_rpc_error_never_a_crash(body):
+	reply, parsed = post(None, body=body)
+	assert reply.status == 400 and parsed["error"]["code"] in (mcp.PARSE_ERROR, mcp.INVALID_REQUEST)
+	assert parsed["id"] is None  # the legacy envelope carries a null id
+
+
+def test_a_large_body_is_refused():
+	reply, _ = post(None, body=b" " * (mcp.MAX_BODY + 1))
+	assert reply.status == 413
+	assert post(None, body=json.dumps(rpc("ping")).encode() + b" " * 1000)[0].status == 200
+
+
+def test_the_origin_must_be_the_site_or_a_registered_assistant_origin():
+	assert post(rpc("ping"), headers={"Origin": BASE})[0].status == 200
+	assert (
+		post(
+			rpc("ping"),
+			headers={"Origin": "https://assistant.example"},
+			origins=["https://assistant.example"],
+		)[0].status
+		== 200
+	)
+	for origin in (
+		"https://evil.example",
+		"null",
+		"http://erp.example.com",
+		BASE + ".evil.example",
+		BASE + "/",
+	):
+		assert (
+			post(rpc("ping"), headers={"Origin": origin}, origins=["https://assistant.example"])[0].status
+			== 403
+		), origin
+	assert post(rpc("ping"))[0].status == 200  # no Origin header: not a browser
+
+
+def test_a_protocol_version_header_is_validated():
+	assert post(rpc("ping"), headers={"MCP-Protocol-Version": "2025-11-25"})[0].status == 200
+	reply, body = post(rpc("ping"), headers={"MCP-Protocol-Version": "2024-11-05"})
+	assert reply.status == 400 and body["error"]["code"] == mcp.UNSUPPORTED_VERSION
+	assert body["error"]["data"]["supported"] == ["2026-07-28", "2025-11-25"]
+	reply, body = post(rpc("ping", {"_meta": {mcp.META_VERSION: mcp.LATEST}}))
+	assert reply.status == 400 and body["error"]["code"] == mcp.HEADER_MISMATCH
+
+
+def test_the_2026_revision_discovers_instead_of_initialising_and_wraps_results():
+	message, headers = modern("server/discover")
+	reply, body = post(message, headers)
+	result = body["result"]
+	assert reply.status == 200 and result["supportedVersions"] == ["2026-07-28", "2025-11-25"]
+	assert (
+		result["resultType"] == "complete" and result["_meta"][mcp.META_SERVER]["name"] == "foss_agent_access"
+	)
+	assert result["ttlMs"] == 3_600_000 and result["cacheScope"] == "private"
+	message, headers = modern("initialize", INIT)
+	assert post(message, headers)[1]["error"]["code"] == mcp.METHOD_NOT_FOUND  # no handshake in this revision
+	message, headers = modern("server/discover")
+	assert (
+		post(rpc("server/discover"))[1]["error"]["code"] == mcp.METHOD_NOT_FOUND
+	)  # not for a legacy request
+
+
+def test_the_2026_revision_checks_its_headers_and_metadata():
+	message, headers = modern(
+		"tools/call", {"name": "search_doctypes", "arguments": {}}, headers={"Mcp-Name": "search_doctypes"}
+	)
+	assert post(message, headers)[0].status == 200
+	encoded = "=?base64?" + base64.b64encode(b"search_doctypes").decode() + "?="
+	assert post(message, {**headers, "Mcp-Name": encoded})[0].status == 200
+	for bad in (
+		{"Mcp-Method": "tools/list"},
+		{"Mcp-Name": "other"},
+		{"Mcp-Name": "=?base64?!!!?="},
+		{"Mcp-Name": "tool\nname"},
+		{"Mcp-Name": "tö"},
+	):
+		reply, body = post(message, {**headers, **bad})
+		assert reply.status == 400 and body["error"]["code"] == mcp.HEADER_MISMATCH, bad
+	headers.pop("Mcp-Name")
+	assert post(message, headers)[1]["error"]["code"] == mcp.HEADER_MISMATCH
+	broken = json.loads(json.dumps(message))
+	broken["params"]["_meta"][mcp.META_VERSION] = "2025-11-25"
+	assert post(broken, {**headers, "Mcp-Name": "search_doctypes"})[1]["error"]["code"] == mcp.HEADER_MISMATCH
+	del broken["params"]["_meta"]
+	assert post(broken, {**headers, "Mcp-Name": "search_doctypes"})[1]["error"]["code"] == mcp.HEADER_MISMATCH
+	nocaps = json.loads(json.dumps(message))
+	nocaps["params"]["_meta"][mcp.META_CAPABILITIES] = []
+	assert post(nocaps, {**headers, "Mcp-Name": "search_doctypes"})[1]["error"]["code"] == mcp.INVALID_PARAMS
+	badid = json.loads(json.dumps(message))
+	badid["params"]["_meta"][mcp.META_CLIENT] = {"name": "c"}
+	assert post(badid, {**headers, "Mcp-Name": "search_doctypes"})[1]["error"]["code"] == mcp.INVALID_PARAMS
+
+
+def test_the_2026_error_envelope_has_no_id_for_a_request_without_one():
+	message, headers = modern("ping", id=None)
+	headers["Mcp-Method"] = "other"
+	reply, body = post(message, headers)
+	assert reply.status == 400 and "id" not in body
+
+
+def test_the_notification_of_the_2026_revision_is_accepted_after_its_header_checks():
+	message, headers = modern("notifications/anything", id=None)
+	assert post(message, headers)[0].status == 202
+
+
+SURROGATE = "\\ud800"  # valid in JSON, but not a character UTF-8 can encode
+
+
+def raw_post(text):
+	request = mcp.McpRequest("POST", Headers({"Accept": "*/*"}), text.encode(), "application/json")
+	return mcp.serve(request, context())
+
+
+@pytest.mark.parametrize(
+	"text",
+	[
+		'{"jsonrpc":"2.0","id":"' + SURROGATE + '","method":"ping"}',
+		'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_documents","arguments":{"doctype":"Sales Order","'
+		+ SURROGATE
+		+ '":1}}}',
+		'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_documents","arguments":{"doctype":"Sales Order","filters":[["'
+		+ SURROGATE
+		+ '","=",1]]}}}',
+		'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_documents","arguments":{"doctype":"Sales Order","filters":[["customer","'
+		+ SURROGATE
+		+ '",1]]}}}',
+		'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_document","arguments":{"doctype":"Sales Order","name":"'
+		+ SURROGATE
+		+ '"}}}',
+		'{"jsonrpc":"2.0","id":1,"method":"' + SURROGATE + '"}',
+	],
+)
+def test_a_lone_surrogate_in_a_request_never_makes_an_unencodable_reply(text):
+	reply = raw_post(text)
+	reply.body.encode("utf-8")  # what the web layer does: it must not raise
+	assert json.loads(reply.body)["jsonrpc"] == "2.0"
+	assert reply.status in (200, 400)

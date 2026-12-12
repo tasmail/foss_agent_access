@@ -95,6 +95,11 @@ def www_authenticate(base, token_rejected=False):
 	return "Bearer " + ", ".join(parts)
 
 
+def scope_challenge(base, scope):
+	"""The challenge of a 403 for a token whose grant lacks a scope (RFC 6750)."""
+	return f'Bearer error="insufficient_scope", scope="{scope}", resource_metadata="{base + config.PRM_PATH}"'
+
+
 def unauthorized(base, token_rejected=False):
 	"""A 401 at the MCP endpoint; the module being off is a 403 and never reaches here."""
 	reply = json_reply({"error": "invalid_token" if token_rejected else "unauthorized"}, 401, no_store=True)

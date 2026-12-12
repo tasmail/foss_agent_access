@@ -36,6 +36,7 @@ branch = true
 omit = [
 	"foss_agent_access/api.py",
 	"foss_agent_access/mcp.py",
+	"foss_agent_access/frappe_backend.py",
 	"foss_agent_access/agent_access/doctype/*/*.py",
 ]
 

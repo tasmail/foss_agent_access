@@ -1,17 +1,30 @@
-"""The MCP endpoint. In this work package it is a stub that proves the authentication: 401 with the challenge without a
-valid token of ours, `{}` with one. The protocol itself comes with the next work package."""
+"""The MCP endpoint: the gate (`auth.mcp_gate`), then the protocol (`mcp_protocol.serve`). A thin wrapper around tested logic."""
 
 import frappe
 
-from foss_agent_access import auth
+from foss_agent_access import auth, clients, mcp_protocol
 from foss_agent_access.api import to_response
+from foss_agent_access.frappe_backend import FrappeBackend
+from foss_agent_access.metadata import active_address
 from foss_agent_access.store import FrappeStore
 
 
 @frappe.whitelist(allow_guest=True, xss_safe=True, methods=["GET", "POST"])
 def handle():
-	flags = frappe.local.flags
-	reply = auth.mcp_reply(
-		FrappeStore().get_settings(), flags.get(auth.GRANT_FLAG), flags.get(auth.TOKEN_FLAG) is not None
+	store, flags = FrappeStore(), frappe.local.flags
+	settings, grant = store.get_settings(), flags.get(auth.GRANT_FLAG)
+	refusal = auth.mcp_gate(settings, grant, flags.get(auth.TOKEN_FLAG) is not None, frappe.session.user)
+	if refusal:
+		return to_response(refusal)
+	request = frappe.request
+	context = mcp_protocol.McpContext(
+		active_address(settings), grant, FrappeBackend(), lambda: clients.origins(store)
 	)
-	return to_response(reply)
+	return to_response(
+		mcp_protocol.serve(
+			mcp_protocol.McpRequest(
+				request.method, request.headers, request.get_data(), request.content_type or ""
+			),
+			context,
+		)
+	)

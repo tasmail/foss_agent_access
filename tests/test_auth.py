@@ -1,6 +1,5 @@
 """Token confinement (plan 6.1, QA check 3), run against a stand-in for the parts of Frappe the hooks touch."""
 
-import json
 import sys
 import time
 import types
@@ -8,7 +7,7 @@ import types
 import pytest
 
 from foss_agent_access import auth, config
-from tests.flow import BASE, NOW, USER, body, connect, make_store
+from tests.flow import BASE, NOW, USER, connect, make_store
 
 MCP = config.MCP_PATH
 OTHER_ROUTES = [
@@ -208,8 +207,8 @@ def test_an_invalid_expired_or_revoked_token_on_the_mcp_path_identifies_nobody_a
 		frappe = install(monkeypatch, store, header=f"Bearer {presented}", cookie_user="bob@example.com")
 		run_hooks(frappe)
 		assert frappe.local.session.user == "bob@example.com" and auth.GRANT_FLAG not in frappe.local.flags
-		reply = auth.mcp_reply(
-			store.get_settings(), None, frappe.local.flags.get(auth.TOKEN_FLAG) is not None
+		reply = auth.mcp_gate(
+			store.get_settings(), None, frappe.local.flags.get(auth.TOKEN_FLAG) is not None, "Guest"
 		)
 		assert reply.status == 401 and reply.headers["WWW-Authenticate"].startswith(
 			'Bearer error="invalid_token", resource_metadata='
@@ -230,22 +229,20 @@ def test_while_the_module_is_off_a_token_logs_nobody_in(monkeypatch, live):
 	frappe = install(monkeypatch, store, header=f"Bearer {token}")
 	run_hooks(frappe)
 	assert frappe.local.session.user == "Guest" and auth.GRANT_FLAG not in frappe.local.flags
-	assert auth.mcp_reply(store.get_settings(), None, True).status == 403
+	assert auth.mcp_gate(store.get_settings(), None, True, "Guest").status == 403
 
 
-def test_the_mcp_stub_answers_401_403_or_an_empty_object():
+def test_the_mcp_gate_answers_401_or_403_or_lets_a_valid_token_through():
 	store = make_store()
-	missing = auth.mcp_reply(store.get_settings(), None, False)
+	missing = auth.mcp_gate(store.get_settings(), None, False, "Guest")
 	assert missing.status == 401 and missing.headers["WWW-Authenticate"].startswith(
 		"Bearer resource_metadata="
 	)
 	assert 'error="' not in missing.headers["WWW-Authenticate"]
 	assert missing.headers["Cache-Control"] == "no-store" and missing.headers["Pragma"] == "no-cache"
-	ok = auth.mcp_reply(store.get_settings(), {"user": USER}, True)
-	assert ok.status == 200 and body(ok) == {} and ok.headers["Cache-Control"] == "no-store"
-	assert json.loads(ok.body) == {}
+	assert auth.mcp_gate(store.get_settings(), {"user": USER}, True, USER) is None
 	off = type(store.settings)(False, BASE)
-	assert auth.mcp_reply(off, {"user": USER}, True).status == 403
+	assert auth.mcp_gate(off, {"user": USER}, True, USER).status == 403
 
 
 def test_parse_bearer_reads_the_header_as_frappe_does():
@@ -271,3 +268,10 @@ def test_a_frappe_without_the_ip_check_function_still_logs_the_user_in(monkeypat
 	del frappe.auth.validate_ip_address
 	run_hooks(frappe)
 	assert frappe.local.session.user == USER
+
+
+def test_the_gate_refuses_a_session_that_is_not_the_tokens_user():
+	store = make_store()
+	for session_user in ("Guest", "bob@example.com", "", None):
+		reply = auth.mcp_gate(store.get_settings(), {"user": USER}, True, session_user)
+		assert reply.status == 401 and reply.headers["WWW-Authenticate"].startswith("Bearer error=")

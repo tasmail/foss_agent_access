@@ -7,8 +7,8 @@ Rules for AI coding agents and humans working in this repository. The plan of th
 
 The app will make a Frappe v15 site a remote MCP server with its own OAuth authorization, so that users connect their own AI
 assistants to their own account. Built: the skeleton (work package A1) and OAuth (A2: settings switch, tables, client registry, metadata routes, CORS,
-authorize, consent, token, revoke, token confinement, a stub at the MCP path). Not built: the MCP protocol and the tools, the
-policy, the designed consent page, the log. Nothing is installed on a site. Do not add a feature, a DocType or an endpoint
+authorize, consent, token, revoke, token confinement) and the MCP endpoint with the read tools (A3). Not built: the policy
+table, drafts, the designed consent page, the log. Nothing is installed on a site. Do not add a feature, a DocType or an endpoint
 that the plan does not assign to the work package being done; scope changes need the owner's word and a plan change.
 
 ## How work is done
@@ -51,7 +51,7 @@ Plan approval never authorises a side effect, a merge or a deploy. Nothing is pu
   A Frappe upgrade is guarded by the version-pin test (`tests/test_skeleton.py`).
 - **Tabs**, line length 110 (`ruff format`).
 - Commit messages: one imperative English sentence without a prefix ("Add ...", "Fix ..."), one logical change per commit.
-- Unit tests run without a bench. Logic lives in modules that do not import Frappe at module level and take the database as a
+- Unit tests run without a bench; `tests/integration` runs in the bench job of CI (see the README) and is skipped without Frappe. Logic lives in modules that do not import Frappe at module level and take the database as a
   `store` argument (`tests/fakes.py` is the in-memory stand-in). The few files that must import Frappe (`api.py`, `mcp.py`,
   `store.py`, the DocType controllers) stay thin wrappers, are omitted from the coverage gate in `pyproject.toml`, and are
   exercised on a site. A decision goes into the tested modules, never into a wrapper.
