@@ -295,7 +295,9 @@ def test_a_value_that_does_not_parse_is_the_assistants_mistake_and_writes_no_err
 	logs = frappe.db.count("Error Log")
 	failed, message = draft("bob", {"customer": "C1", "due": "not-a-date"})
 	assert failed and message.startswith("The draft could not be created")
-	new = frappe.get_all("Error Log", fields=["method", "error"], order_by="creation desc", limit_page_length=3)
+	new = frappe.get_all(
+		"Error Log", fields=["method", "error"], order_by="creation desc", limit_page_length=3
+	)
 	assert frappe.db.count("Error Log") == logs, [(r.method, (r.error or "")[-300:]) for r in new]
 
 
