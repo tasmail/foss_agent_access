@@ -24,8 +24,14 @@ website_redirects = [
 ]
 
 # CORS headers for registered browser origins, on this app's routes only.
-after_request = ["foss_agent_access.cors.add_headers"]
+after_request = ["foss_agent_access.cors.add_headers", "foss_agent_access.pages.add_headers"]
 
 # Token confinement (plan 6.1): our token is set aside on the MCP path only, and refused everywhere else.
 before_request = ["foss_agent_access.auth.strip_bearer"]
 auth_hooks = ["foss_agent_access.auth.authenticate"]
+
+# Switching the module off revokes every grant (in the settings); removing the app revokes them too.
+before_uninstall = ["foss_agent_access.setup.before_uninstall"]
+
+# A link in the portal menu of the website for every signed-in user.
+portal_menu_items = [{"title": "Connected assistants", "route": "/assistant-connections", "role": ""}]

@@ -7,10 +7,9 @@ functions are guest-callable on purpose: the assistant has no session. Each answ
 from urllib.parse import quote
 
 import frappe
-from frappe.sessions import get_csrf_token
 from werkzeug.wrappers import Response
 
-from foss_agent_access import consent_page, metadata, oauth
+from foss_agent_access import config, metadata, oauth
 from foss_agent_access.reply import forbidden, redirect
 from foss_agent_access.store import FrappeStore
 
@@ -38,7 +37,7 @@ def authorize():
 	if isinstance(outcome, oauth.NeedLogin):
 		return to_response(redirect("/login?redirect-to=" + quote(frappe.request.full_path, safe=""), 302))
 	if isinstance(outcome, oauth.Consent):
-		return to_response(consent_page.render(outcome, get_csrf_token()))
+		return to_response(redirect(f"{config.CONSENT_PAGE}?request_id={outcome.request_id}", 302))
 	return to_response(outcome)
 
 
@@ -54,7 +53,9 @@ def consent():
 	):
 		return to_response(forbidden())
 	form = frappe.request.form.to_dict(flat=False)
-	return to_response(oauth.decide(form, frappe.session.user, FrappeStore()))
+	return to_response(
+		oauth.friendly_consent_reply(oauth.decide(form, frappe.session.user, FrappeStore()), form)
+	)
 
 
 @frappe.whitelist(allow_guest=True, xss_safe=True, methods=["POST"])
@@ -66,3 +67,15 @@ def token():
 @frappe.whitelist(allow_guest=True, xss_safe=True, methods=["POST"])
 def revoke():
 	return to_response(oauth.revoke(frappe.request.form.to_dict(flat=False), FrappeStore()))
+
+
+@frappe.whitelist(methods=["POST"])
+def disconnect():
+	"""A user ends one of their own grants; same guard as the consent POST (a browser session with a CSRF token)."""
+	if not oauth.consent_allowed(
+		frappe.get_request_header("Authorization"), frappe.session.data.get("csrf_token")
+	):
+		return to_response(forbidden())
+	return to_response(
+		oauth.disconnect(frappe.request.form.to_dict(flat=False), frappe.session.user, FrappeStore())
+	)

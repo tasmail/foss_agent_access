@@ -12,6 +12,7 @@ class FakeStore:
 		self.admin_clients = {}
 		self.pending, self.codes, self.grants = {}, {}, {}
 		self.disabled_users = set()
+		self.full_names = {}
 		self.before_rotate = None  # a callable run between the read and the swap: a concurrent request
 
 	def get_settings(self):
@@ -38,6 +39,16 @@ class FakeStore:
 
 	def put_pending(self, request_id, data, ttl):
 		self.pending[request_id] = dict(data)
+
+	def peek_pending(self, request_id):
+		return self.pending.get(request_id)
+
+	def grants_of(self, user):
+		return [
+			{"name": name, **row}
+			for name, row in self.grants.items()
+			if row["user"] == user and not row["revoked"]
+		]
 
 	def pop_pending(self, request_id):
 		return self.pending.pop(request_id, None)
@@ -82,6 +93,9 @@ class FakeStore:
 
 	def revoke_grant(self, grant_name):
 		self.grants[grant_name]["revoked"] = True
+
+	def full_name(self, user):
+		return self.full_names.get(user, user)
 
 	def user_enabled(self, user):
 		return user not in self.disabled_users

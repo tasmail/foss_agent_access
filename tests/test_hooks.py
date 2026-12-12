@@ -59,7 +59,7 @@ def defined_functions(module_path):
 
 
 def test_every_hook_target_exists():
-	for name in ("after_request", "before_request", "auth_hooks"):
+	for name in ("after_request", "before_request", "auth_hooks", "before_uninstall"):
 		for dotted in getattr(hooks, name, []):
 			module, function = dotted.removeprefix("foss_agent_access.").rsplit(".", 1)
 			assert function in defined_functions(module), dotted

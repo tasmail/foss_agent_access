@@ -1,0 +1,40 @@
+{% extends "templates/web.html" %}
+
+{% block page_content %}
+<style>
+	.assistant-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+	.assistant-actions .btn { min-height: 44px; min-width: 8rem; flex: 1 1 8rem; }
+	.assistant-actions .btn:focus-visible { outline: 3px solid #2490ef; outline-offset: 2px; }
+</style>
+<div class="container" style="max-width: 36rem">
+	<h1>{{ title | e }}</h1>
+	{% if error %}
+	<p class="text-muted">{{ error | e }}</p>
+	{% else %}
+	<dl>
+		<dt>{{ labels.assistant | e }}</dt>
+		<dd><strong>{{ assistant | e }}</strong> ({{ origin | e }})</dd>
+		<dt>{{ labels.user | e }}</dt>
+		<dd>{{ user | e }}</dd>
+		<dt>{{ labels.returns | e }}</dt>
+		<dd><strong>{{ returns_to | e }}</strong></dd>
+	</dl>
+	{% if local_warning %}
+	<p class="alert alert-warning">{{ local_warning | e }}</p>
+	{% endif %}
+	<p>{{ labels.permissions | e }}:</p>
+	<ul>
+		{% for permission in permissions %}
+		<li>{{ permission | e }}</li>
+		{% endfor %}
+	</ul>
+	<p class="text-muted">{{ notice | e }}</p>
+	<form method="post" action="{{ action | e }}" class="assistant-actions">
+		<input type="hidden" name="csrf_token" value="{{ csrf_token | e }}">
+		<input type="hidden" name="request_id" value="{{ request_id | e }}">
+		<button type="submit" name="decision" value="approve" class="btn btn-primary">{{ approve | e }}</button>
+		<button type="submit" name="decision" value="deny" class="btn btn-default">{{ deny | e }}</button>
+	</form>
+	{% endif %}
+</div>
+{% endblock %}

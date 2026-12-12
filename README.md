@@ -6,13 +6,14 @@ their own ERPNext account.
 Status: **not usable yet, nothing is installed on any site.** Built so far: the skeleton, and the OAuth layer (work package
 A2): the settings switch (off by default), the tables for clients, grants and codes, the pinned list of known assistants (empty)
 and clients an administrator adds, the metadata documents (RFC 9728, RFC 8414) with their well-known paths, the authorization
-endpoint with a minimal consent page, the token endpoint with refresh rotation and reuse detection, revocation, CORS for registered
+endpoint handing over to the consent page, the token endpoint with refresh rotation and reuse detection, revocation, CORS for registered
 browser origins, and token confinement: our access token is accepted on the MCP endpoint path only, where the MCP endpoint (work package
-A3, below) serves five read-only tools. Not built: the policy and role check, the designed consent and "Connected assistants"
-pages, the log and the request limits.
+A3, below) serves five read-only tools; the consent and "Connected assistants" pages are website pages (A5). Not built: the policy
+and role check, drafts, the log and the request limits.
 
 The plan, the decisions and the work packages are in `docs/mcp/plan.md` of the infrastructure repository `tasmail/erpnext-infra`.
-The skeleton is work package A1; everything else in the plan is not built.
+Built here: work packages A1, A2, A3 and A5. The policy table and drafts (A4), the log and limits (A6) and everything outside
+this repository are not part of this branch.
 
 ## MCP endpoint and read tools (work package A3)
 
@@ -33,6 +34,20 @@ the JSON-RPC parse error covers only invalid UTF-8 and an empty body. A missing,
 Until the policy table of work package A4 exists, every type the user may read and that is not closed above is readable
 through a grant: do not use this state beyond a test site.
 
+## The user's pages (work package A5)
+
+Two Frappe website pages in the site shell, Ukrainian and English (`translations/uk.csv`; a test checks that every text has a
+translation): `/assistant-consent` (opened by the authorization route with the request id; shows the assistant's name and who
+vouches for it, the signed-in user, where the user returns to, a warning for a local callback, the permissions in plain words,
+and Approve and Deny, which post to the consent route with the CSRF token) and `/assistant-connections` (the user's own
+connected assistants with Disconnect). Both send a guest to the login page first (and back to the same address after login), show nothing to anyone but the user the
+request or the grant belongs to, print every value escaped, and are never framed, cached or leaked by referrer. Disconnect
+posts to a route with the same guard as the consent POST (a browser session with a CSRF token, no `Authorization` header) and
+revokes only the user's own grants. Removing the app revokes every grant (`before_uninstall`). The connections page is linked in the portal menu
+and from the settings form (a button for desk users). A consent POST that fails (the request expired, was used already,
+the module was switched off) goes back to the consent page, which says so in words. A stale CSRF token is refused by
+Frappe itself with its own page.
+
 ## OAuth layer: decisions worth knowing
 
 - Everything is off until an administrator enables it in `Agent Access Settings` with an https public address; every route
@@ -52,7 +67,6 @@ through a grant: do not use this state beyond a test site.
 - A client that attaches our access token to every request as a default bearer header breaks on the other routes of the site:
   Frappe answers 401 there (and may clear the session cookie), by design of the confinement.
 - `prompt=none` is answered with `login_required` or `consent_required`: consent is always asked.
-- The consent page is a minimal placeholder (English only); the designed page comes with a later work package.
 - Pending consent requests live 10 minutes in the cache; a consent POST needs the logged-in browser session, its CSRF token
   and the request id, and is refused when the request carries an `Authorization` header.
 - `last_used` of a grant means "last issued or refreshed", not "last call".
