@@ -125,7 +125,7 @@ How to test it all on a site: `docs/qa-test.md`.
 
 The bench job of CI covers the permission-aware backend, the store (including the concurrency guards, the switch-off revoke, the
 DocType import and the draft rules). It calls the Python functions directly: it does not send HTTP requests. So these must be
-checked on a site first:
+checked on a site first (`docs/qa-test.md` has the steps):
 
 - the HTTP layer: the consent POST with a cookie session and no CSRF token, with an `Authorization` header, and with a stale
   token; the confinement of the token on every route; the response headers and CORS;
