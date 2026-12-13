@@ -207,5 +207,6 @@ def test_deleting_a_client_ends_its_connections(client):
 	data = json.loads(oauth.token(token_form(client, code, verifier), store).body)
 	frappe.db.commit()
 	frappe.delete_doc("Agent Access Client", client, force=True)
+	frappe.db.commit()
 	assert [r["revoked"] for r in grant_rows()] == [1]
 	assert oauth.authenticate(data["access_token"], store, PUBLIC) is None
