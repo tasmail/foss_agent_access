@@ -60,9 +60,13 @@ def backend(**extra):
 	)
 
 
+def call(b, name, arguments):
+	return tools.run(b, name, arguments)[0]
+
+
 def run(name, arguments, b=None):
 	b = b or backend()
-	result = tools.call(b, name, arguments)
+	result = call(b, name, arguments)
 	text = result["content"][0]["text"]
 	return result["isError"], (text if result["isError"] else json.loads(text)), b
 
@@ -313,7 +317,7 @@ def test_a_result_is_counted_in_real_utf8_bytes_not_ascii_escapes():
 	b = FakeBackend([ORDER], rows={"Sales Order": rows})
 	arguments = {"doctype": "Sales Order", "fields": ["name", "notes", "customer"]}
 	failed, data, _ = run("list_documents", arguments, b)
-	wire = tools.call(b, "list_documents", arguments)["content"][0]["text"]
+	wire = call(b, "list_documents", arguments)["content"][0]["text"]
 	assert not failed and len(wire.encode()) <= tools.MAX_RESULT_BYTES + 1000
 	assert "\\u00e9" not in wire and "é" in wire  # not ASCII-escaped
 	assert len(data["rows"]) == 7 and data["next_start"] == len(data["rows"]) and data["has_more"] is True
@@ -344,7 +348,7 @@ def test_a_field_the_user_may_not_read_is_not_named_even_as_null():
 
 def draft(arguments, b=None):
 	b = b or backend()
-	result = tools.call(b, "create_draft", arguments)
+	result = call(b, "create_draft", arguments)
 	text = result["content"][0]["text"]
 	return result["isError"], (text if result["isError"] else json.loads(text)), b
 
@@ -423,10 +427,10 @@ def test_a_draft_needs_a_readable_open_submittable_type():
 	assert failed and message == tools.NOT_FOUND and not [c for c in b.calls if c[0] == "create_draft"]
 	plain = doctype("Item", [field("item_name", writable=True)], is_submittable=False)
 	b = FakeBackend([plain])
-	result = tools.call(b, "create_draft", {"doctype": "Item", "values": {"item_name": "x"}})
+	result = call(b, "create_draft", {"doctype": "Item", "values": {"item_name": "x"}})
 	assert result["isError"] and "submittable" in result["content"][0]["text"]
 	todo = doctype("ToDo", [field("description", writable=True)], is_submittable=True)
-	result = tools.call(
+	result = call(
 		FakeBackend([todo]),
 		"create_draft",
 		{"doctype": "ToDo", "values": {"description": "x"}},
@@ -520,12 +524,10 @@ def test_a_dynamic_link_is_checked_against_the_type_the_document_names():
 		is_submittable=True,
 	)
 	b = FakeBackend([dyn])
-	result = tools.call(
-		b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": "Customer", "ref": "C1"}}
-	)
+	result = call(b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": "Customer", "ref": "C1"}})
 	assert not result["isError"]
 	assert ("links_readable", (("DocType", "Customer"), ("Customer", "C1"))) in b.calls
-	result = tools.call(b, "create_draft", {"doctype": "Dyn", "values": {"ref": "C1"}})
+	result = call(b, "create_draft", {"doctype": "Dyn", "values": {"ref": "C1"}})
 	assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR
 
 

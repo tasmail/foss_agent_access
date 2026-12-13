@@ -1,7 +1,6 @@
 """An in-memory stand-in for `foss_agent_access.store.FrappeStore`, so the logic runs without a bench."""
 
-from foss_agent_access.config import Settings
-from foss_agent_access.oauth import retire
+from foss_agent_access.config import RETIRED_ENTRY, RETIRED_KEEP, Settings
 
 
 class FakeStore:
@@ -97,7 +96,10 @@ class FakeStore:
 			access_expires=access_expires,
 			refresh_token_hash=refresh_hash,
 			last_used=now,
-			retired_refresh_hashes=retire(row["retired_refresh_hashes"], old_hash),
+			# as the store's SQL keeps them: the last RETIRED_KEEP hashes, one a line
+			retired_refresh_hashes=((row["retired_refresh_hashes"] or "") + old_hash + "\n")[
+				-RETIRED_KEEP * RETIRED_ENTRY :
+			],
 		)
 		return True
 

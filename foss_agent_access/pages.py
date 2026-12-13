@@ -9,10 +9,8 @@ import time
 from urllib.parse import urlsplit
 
 from foss_agent_access import config
-from foss_agent_access.clients import find_client
+from foss_agent_access.clients import LOOPBACK_HOSTS, find_client
 from foss_agent_access.oauth import MAX_REQUEST_ID
-
-LOCAL_HOSTS = ("127.0.0.1", "::1", "localhost")
 
 
 def permission_lines(translate):
@@ -53,7 +51,7 @@ def consent_data(request_id, user, store, translate):
 		"returns_to": redirect.netloc,
 		"local_warning": (
 			translate("This assistant returns to a program on your own computer.")
-			if redirect.hostname in LOCAL_HOSTS
+			if redirect.hostname in LOOPBACK_HOSTS
 			else ""
 		),
 		"permissions": permission_lines(translate),

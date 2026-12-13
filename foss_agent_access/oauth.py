@@ -76,12 +76,6 @@ def consent_allowed(authorization_header, csrf_token):
 	return not authorization_header and bool(csrf_token)
 
 
-def retire(existing, old_hash):
-	"""Add a used refresh hash to the grant's remembered list, keeping the last `RETIRED_KEEP` (newline separated)."""
-	entries = [entry for entry in (existing or "").split("\n") if entry] + [old_hash]
-	return "".join(entry + "\n" for entry in entries[-config.RETIRED_KEEP :])
-
-
 # --- authorize and consent ---------------------------------------------------------------------------------------
 
 

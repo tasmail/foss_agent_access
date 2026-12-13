@@ -493,7 +493,3 @@ def run(backend, name, args):
 		"isError": False,
 	}
 	return result, summary(name, args, data)
-
-
-def call(backend, name, args):
-	return run(backend, name, args)[0]
