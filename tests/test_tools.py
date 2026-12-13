@@ -502,7 +502,7 @@ def test_an_unreadable_link_and_a_bad_link_value_give_the_one_uniform_answer():
 	assert not failed and not [c for c in b.calls if c[0] == "links_readable"]  # an empty link is not a link
 
 
-def test_a_dynamic_link_is_checked_against_the_type_the_document_names():
+def test_a_dynamic_link_checks_only_the_named_document_not_the_type_selector():
 	dyn = doctype(
 		"Dyn",
 		[
@@ -514,6 +514,20 @@ def test_a_dynamic_link_is_checked_against_the_type_the_document_names():
 	b = FakeBackend([dyn])
 	result = call(b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": "Customer", "ref": "C1"}})
 	assert not result["isError"]
-	assert ("links_readable", (("DocType", "Customer"), ("Customer", "C1"))) in b.calls
-	result = call(b, "create_draft", {"doctype": "Dyn", "values": {"ref": "C1"}})
-	assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR
+	assert ("links_readable", (("Customer", "C1"),)) in b.calls  # never ("DocType", "Customer")
+	b.unreadable = {
+		("Customer", "SECRET"),
+		("Nope", "C1"),
+	}  # the real backend: missing, unreadable or unknown type
+	for values in (
+		{"ref": "C1"},
+		{"ref_type": "Customer", "ref": "SECRET"},
+		{"ref_type": "Nope", "ref": "C1"},
+	):
+		result = call(b, "create_draft", {"doctype": "Dyn", "values": values})
+		assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR, values
+	b.calls.clear()
+	assert not call(b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": "Customer"}})["isError"]
+	assert not [
+		c for c in b.calls if c[0] == "links_readable"
+	]  # a type selector alone is not a document link

@@ -365,10 +365,13 @@ def _draft_fields(fields):
 
 
 def _links(fields, row, found):
-	"""Add `(document type, name)` of every Link and Dynamic Link value of a row: each must be readable by the user."""
+	"""Add `(document type, name)` of every Link and Dynamic Link value of a row: each must be readable by the user. A
+	Link to DocType names a type, not a document: the Dynamic Link it selects for is the document checked."""
 	for name, field_def in fields.items():
 		value = row.get(name)
 		if value in (None, "") or field_def["fieldtype"] not in ("Link", "Dynamic Link"):
+			continue
+		if field_def["fieldtype"] == "Link" and field_def.get("options") == "DocType":
 			continue
 		target = (
 			field_def.get("options")

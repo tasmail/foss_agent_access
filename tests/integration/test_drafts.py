@@ -105,6 +105,26 @@ def test_a_link_to_a_document_the_user_cannot_read_is_refused_with_one_answer_wh
 	assert not draft("alice", {"customer": "C1"})[0]
 
 
+def test_a_dynamic_link_needs_read_access_to_the_named_document_only():
+	assert not frappe.has_permission("DocType", "read", user=email("bob"))
+	failed, data = draft("bob", {"customer": "C1", "party_type": "Faa Customer", "party": "C1"})
+	assert not failed, data
+	assert frappe.db.get_value("Faa Order", data["name"], ["party_type", "party"]) == ("Faa Customer", "C1")
+	answers = set()
+	for values in (
+		{"party_type": "Faa Customer", "party": "ZZZ"},
+		{"party_type": "Faa Secret", "party": "L1"},
+		{"party_type": "Faa No Such Type", "party": "C1"},
+		{"party": "C1"},
+	):
+		failed, message = draft("bob", {"customer": "C1", **values})
+		assert failed, values
+		answers.add(message)
+	assert answers == {tools.LINK_ERROR}
+	failed, message = draft("alice", {"customer": "C1", "party_type": "Faa Customer", "party": "C2"})
+	assert failed and message == tools.LINK_ERROR  # C2 is outside alice's user permission
+
+
 def test_no_secret_comes_in_through_fetch_from():
 	failed, _ = draft("bob", {"customer": "C1", "linked": "L1"})
 	assert failed
