@@ -5,8 +5,9 @@ without Frappe. Rules that every function keeps:
 
 - a parameter given twice, or an absurdly long one, is `invalid_request`; nothing here raises on odd input;
 - while the module is off (or the site is not on https) every route answers 403 with the reason;
-- an error before the redirect URI is trusted is a plain 400 (never a redirect to an unchecked address); after that every
-  error redirects with `state` and `iss` (RFC 9207);
+- every error of the authorization request is a plain 400 (403 for a user who may not connect), never a redirect: anyone
+  can register a redirect URI, so only the user's own decision on the consent page sends the browser back to it, with
+  `state` and `iss` (RFC 9207);
 - a failed redemption of a code burns it, and any use of a refresh token that is not the current one revokes the grant;
   there is no grace window for a retried refresh (a client that lost the response must connect again);
 - a token response and every error are `no-store`.
@@ -85,7 +86,7 @@ def retire(existing, old_hash):
 
 
 def begin_authorization(params, user, store, now=None):
-	"""Validate an authorization request. Returns a `Reply` (an error or a redirect), `NeedLogin` or `Consent`."""
+	"""Validate an authorization request. Returns a plain error `Reply`, `NeedLogin` or `Consent`."""
 	settings = store.get_settings()
 	base = active_address(settings)
 	if base is None:
@@ -100,22 +101,16 @@ def begin_authorization(params, user, store, now=None):
 	if redirect_uri is None or not redirect_allowed(client, redirect_uri):
 		return error("invalid_request", "The redirect_uri is missing or not registered for this client")
 	state = flat.get("state")
-
-	def refuse(code, description):
-		return _redirect_error(base, redirect_uri, state, code, description)
-
 	if flat.get("response_type") != "code":
-		return refuse("unsupported_response_type", "Only the code response type is supported")
+		return error("unsupported_response_type", "Only the code response type is supported")
 	if flat.get("code_challenge_method") != "S256" or not tokens.valid_pkce_value(flat.get("code_challenge")):
-		return refuse(
-			"invalid_request", "PKCE with S256 and a 43 to 128 character code_challenge is required"
-		)
+		return error("invalid_request", "PKCE with S256 and a 43 to 128 character code_challenge is required")
 	if flat.get("resource") != resource_url(base):
-		return refuse("invalid_target", "The resource must be the MCP URL of this server")
+		return error("invalid_target", "The resource must be the MCP URL of this server")
 	if user not in (None, "", "Guest") and not store.user_allowed(user):
-		return refuse("access_denied", "Your account is not allowed to connect an assistant")
+		return error("access_denied", "Your account is not allowed to connect an assistant", 403)
 	if "none" in flat.get("prompt", "").split(" "):
-		return refuse(
+		return error(
 			"login_required" if user in (None, "", "Guest") else "consent_required", "Consent is always asked"
 		)
 	if user in (None, "", "Guest"):

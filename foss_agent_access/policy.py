@@ -78,7 +78,9 @@ HIDDEN_FIELDTYPES = frozenset(
 	}
 )
 # Fields whose name says they hold a secret are treated like Password fields.
-SECRET_NAME = re.compile(r"secret|token|api_key|password|private_key", re.IGNORECASE)
+SECRET_NAME = re.compile(
+	r"secret|token|password|passwd|(api|access|consumer|encryption)_?key|private_?key", re.IGNORECASE
+)
 
 
 def hidden(field):

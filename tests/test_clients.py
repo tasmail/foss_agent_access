@@ -31,6 +31,11 @@ def test_a_client_without_a_name_is_named_after_its_redirect_host():
 	assert register(client_name="  ")[1]["client_name"] == "claude.example"
 
 
+def test_control_and_bidi_characters_are_removed_from_the_name_and_it_is_capped():
+	assert register(client_name="Cl\u202eaude\u200b\x07 ")[1]["client_name"] == "Claude"
+	assert register(client_name="x" * 500)[1]["client_name"] == "x" * clients.MAX_NAME
+
+
 @pytest.mark.parametrize(
 	("metadata", "error"),
 	[
@@ -46,7 +51,6 @@ def test_a_client_without_a_name_is_named_after_its_redirect_host():
 		({"grant_types": []}, "invalid_client_metadata"),
 		({"response_types": ["token"]}, "invalid_client_metadata"),
 		({"client_name": 5}, "invalid_client_metadata"),
-		({"client_name": "x" * 141}, "invalid_client_metadata"),
 	],
 )
 def test_bad_metadata_is_refused_and_nothing_is_stored(metadata, error):
@@ -65,8 +69,12 @@ def test_registration_is_refused_while_off_and_when_the_site_is_full(monkeypatch
 	assert register(store)[0].status == 403 and store.clients == {}
 	monkeypatch.setattr(config, "MAX_CLIENTS", 1)
 	store = FakeStore()
-	assert register(store)[0].status == 201
-	assert register(store)[0].status == 503 and len(store.clients) == 1
+	first = register(store)[1]["client_id"]
+	store.grants["g"] = {"client_id": first, "revoked": False}
+	assert register(store)[0].status == 503 and list(store.clients) == [first]
+	store.grants["g"]["revoked"] = True  # no live connection left: the old client makes room
+	assert register(store)[0].status == 201 and first not in store.clients and len(store.clients) == 1
+	assert store.deleted_unused == [clients.UNUSED_CLIENT_DAYS] * 2
 
 
 @pytest.mark.parametrize(
@@ -89,6 +97,9 @@ def test_registration_is_refused_while_off_and_when_the_site_is_full(monkeypatch
 		("https://x.example/a\\b", False),
 		("https:///cb", False),
 		("https://x.example:99999/cb", False),
+		("https://xn--e1afmkfd.example/cb", True),
+		("https://пример.example/cb", False),
+		("https://x.example/п", False),
 		("", False),
 		(None, False),
 	],

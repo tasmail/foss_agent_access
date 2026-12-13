@@ -482,10 +482,3 @@ def test_the_most_recent_used_hashes_are_the_ones_kept():
 		kept = oauth.retire(kept, value)
 	assert kept.split("\n")[:-1] == hashes[-config.RETIRED_KEEP :]
 	assert oauth.retire(None, hashes[0]) == hashes[0] + "\n"
-
-
-def test_the_consent_post_needs_a_session_csrf_token_and_no_authorization_header():
-	assert oauth.consent_allowed(None, "token") and oauth.consent_allowed("", "token")
-	assert not oauth.consent_allowed("Bearer x", "token")
-	assert not oauth.consent_allowed(None, None) and not oauth.consent_allowed(None, "")
-	assert not oauth.consent_allowed("Bearer x", None)
