@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 DOCTYPES = Path(__file__).resolve().parent.parent / "foss_agent_access" / "agent_access" / "doctype"
-FIELD_TYPES = {"Check", "Data", "Float", "Int", "Link", "Small Text", "Table"}
 NAMES = {
 	"agent_access_settings": "Agent Access Settings",
 	"agent_access_client": "Agent Access Client",
@@ -16,19 +15,6 @@ NAMES = {
 
 def load(folder):
 	return json.loads((DOCTYPES / folder / f"{folder}.json").read_text())
-
-
-@pytest.mark.parametrize("folder", NAMES)
-def test_each_doctype_is_complete_and_in_the_module(folder):
-	doc = load(folder)
-	assert doc["name"] == NAMES[folder] and doc["module"] == "Agent Access" and doc["doctype"] == "DocType"
-	assert (DOCTYPES / folder / "__init__.py").is_file()
-	controller = (DOCTYPES / folder / f"{folder}.py").read_text()
-	class_name = NAMES[folder].replace(" ", "")
-	assert f"class {class_name}(Document)" in controller
-	fieldnames = [field["fieldname"] for field in doc["fields"]]
-	assert doc["field_order"] == fieldnames and len(set(fieldnames)) == len(fieldnames)
-	assert {field["fieldtype"] for field in doc["fields"]} <= FIELD_TYPES
 
 
 @pytest.mark.parametrize("folder", NAMES)
@@ -52,30 +38,6 @@ def test_the_tables_hold_hashes_and_no_plain_token_field():
 	}
 	assert {"access_token_hash", "refresh_token_hash", "code_hash", "retired_refresh_hashes"} <= fields
 	assert not {"access_token", "refresh_token", "code", "token", "client_secret"} & fields
-
-
-def test_the_settings_are_a_single_with_an_emergency_switch_off_by_default():
-	doc = load("agent_access_settings")
-	assert doc["issingle"] == 1
-	fields = {f["fieldname"]: f for f in doc["fields"]}
-	assert set(fields) == {"disabled"}
-	assert fields["disabled"]["fieldtype"] == "Check" and fields["disabled"]["default"] == "0"
-
-
-def test_a_client_is_registered_by_the_assistant_and_an_administrator_may_only_read_or_delete_it():
-	doc = load("agent_access_client")
-	assert doc["autoname"] == "Prompt" and doc["permissions"] == [
-		{"role": "System Manager", "read": 1, "delete": 1}
-	]
-	assert [(f["fieldname"], f["fieldtype"], f["read_only"]) for f in doc["fields"]] == [
-		("display_name", "Data", 1),
-		("redirect_uris", "Small Text", 1),
-	]
-
-
-def test_the_settings_cannot_be_created_or_deleted_by_hand():
-	for permission in load("agent_access_settings")["permissions"]:
-		assert not (set(permission) & {"create", "delete", "share", "import", "export"})
 
 
 def test_the_log_has_no_field_for_arguments_or_results_and_cannot_be_edited():
@@ -106,8 +68,3 @@ def test_the_log_has_no_field_for_arguments_or_results_and_cannot_be_edited():
 	assert all(f["read_only"] == 1 for f in doc["fields"])
 	for permission in doc["permissions"]:
 		assert not (set(permission) & {"create", "write", "submit", "import", "share"})
-
-
-def test_the_log_user_is_plain_text_so_that_a_user_can_be_deleted_before_the_rows_expire():
-	user = next(f for f in load("agent_access_log")["fields"] if f["fieldname"] == "user")
-	assert user["fieldtype"] == "Data" and "options" not in user

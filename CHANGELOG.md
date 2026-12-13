@@ -2,8 +2,12 @@
 
 ## Unreleased
 
-- After the update the module is enabled: the settings keep only `disabled` (off by default), the address is the site's own
-  (`host_name`), and Log Settings keeps the activity log for 90 days.
+- Simplified. After the update the module is enabled: `disabled` is the only setting and the address is the site's own
+  (set `host_name`). Any enabled System User except Administrator may connect; one scope `agent`; read access is the
+  user's own permissions minus a fixed denylist and secret-named fields; `create_draft` for submittable types, confirmed by
+  Submit in Desk; dynamic client registration (RFC 7591) replaces the hand-added clients and the known-assistants list; the
+  rules, roles and redirect URI tables, CORS, the row and draft budgets and the retention job are gone (Log Settings keeps
+  the log 90 days); MCP revisions 2025-06-18, 2025-11-25 and 2026-07-28.
 
 - Log and limits (A6): `Agent Access Log` without arguments or results, a daily retention job, per-user call limits, a daily
   row budget per connection, site-wide caps on the guest routes; `docs/qa-test.md`.

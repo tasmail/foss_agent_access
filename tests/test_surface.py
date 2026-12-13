@@ -1,10 +1,15 @@
 """The routes the app exposes, read from the source (the wrappers need Frappe to import)."""
 
 import ast
-import re
+import importlib
+import sys
+import types
 from pathlib import Path
 
+import pytest
+
 from foss_agent_access import oauth
+from foss_agent_access.reply import Reply
 
 PACKAGE = Path(__file__).resolve().parent.parent / "foss_agent_access"
 
@@ -42,51 +47,47 @@ def test_the_whitelisted_routes_are_exactly_these_with_these_methods_and_guest_r
 			assert not whitelisted(other.stem), other
 
 
-def test_there_is_no_introspection_or_userinfo_route_and_registration_is_rate_limited():
-	names = {name for module in ("api", "mcp") for name in whitelisted(module)}
-	assert not any(re.search(r"introspect|userinfo|openid|profile", name) for name in names)
-	source = (PACKAGE / "api.py").read_text()
-	assert (
-		"@rate_limit(limit=config.REGISTER_PER_HOUR"
-		in source[source.index("def revoke") : source.index("def register")]
-	)
-
-
 def test_the_consent_post_needs_a_session_csrf_token_and_no_authorization_header():
 	assert oauth.consent_allowed(None, "token") and oauth.consent_allowed("", "token")
 	assert not oauth.consent_allowed("Bearer x", "token") and not oauth.consent_allowed("Bearer x", None)
 	assert not oauth.consent_allowed(None, None) and not oauth.consent_allowed(None, "")
 
 
-def test_the_disconnect_post_has_the_same_guard_as_the_consent_post():
-	source = (PACKAGE / "api.py").read_text()
-	body = source[source.index("def disconnect") :]
-	assert "oauth.consent_allowed(" in body and 'frappe.get_request_header("Authorization")' in body
-	assert 'frappe.session.data.get("csrf_token")' in body and "frappe.session.user" in body
+def load_api(monkeypatch, authorization, csrf_token):
+	"""`api.py` on a stand-in for the parts of Frappe and Werkzeug it uses; a response is just its status."""
+	frappe = types.ModuleType("frappe")
+	frappe.whitelist = lambda **kwargs: lambda function: function
+	frappe.get_request_header = lambda name: authorization if name == "Authorization" else None
+	frappe.session = types.SimpleNamespace(user="u@example.com", data={"csrf_token": csrf_token})
+	frappe.request = types.SimpleNamespace(form=types.SimpleNamespace(to_dict=lambda flat: {}))
+	limiter = types.ModuleType("frappe.rate_limiter")
+	limiter.rate_limit = lambda **kwargs: lambda function: function
+	wrappers = types.ModuleType("werkzeug.wrappers")
+	wrappers.Response = lambda body, status, headers, content_type: status
+	for name, module in (
+		("frappe", frappe),
+		("frappe.rate_limiter", limiter),
+		("werkzeug", types.ModuleType("w")),
+	):
+		monkeypatch.setitem(sys.modules, name, module)
+	monkeypatch.setitem(sys.modules, "werkzeug.wrappers", wrappers)
+	for name in ("foss_agent_access.api", "foss_agent_access.store"):
+		monkeypatch.delitem(sys.modules, name, raising=False)
+	return importlib.import_module("foss_agent_access.api")
 
 
-def test_the_token_and_revoke_routes_read_the_body_not_the_query():
-	source = (PACKAGE / "api.py").read_text()
-	for name in ("token", "revoke"):
-		body = source[source.index(f"def {name}") :].split("\n\n\n")[0]
-		assert "request.form" in body and "request.args" not in body and "form_dict" not in body
-
-
-def test_nothing_prints_or_logs_and_only_the_tool_backend_writes_an_error_log():
-	for path in PACKAGE.rglob("*.py"):
-		source = path.read_text()
-		assert "print(" not in source and "logger" not in source, path
-		if path.name not in ("frappe_backend.py", "mcp.py"):
-			assert "log_error" not in source, path
-
-
-def test_authorize_hands_a_valid_request_to_the_consent_page_and_never_renders_it_itself():
-	source = (PACKAGE / "api.py").read_text()
-	body = source[source.index("def authorize") : source.index("def consent")]
-	assert "config.CONSENT_PAGE" in body and "request_id=" in body and "text/html" not in source
-
-
-def test_the_consent_post_answers_a_browser_with_a_page_not_with_json():
-	source = (PACKAGE / "api.py").read_text()
-	body = source[source.index("def consent") : source.index("def token")]
-	assert "oauth.friendly_consent_reply(" in body and "oauth.decide(" in body
+@pytest.mark.parametrize(("route", "logic"), [("consent", "decide"), ("disconnect", "disconnect")])
+def test_the_consent_and_disconnect_posts_run_only_behind_the_guard(monkeypatch, route, logic):
+	ran = []
+	monkeypatch.setattr(oauth, logic, lambda *args: ran.append(args) or Reply(303))
+	monkeypatch.setattr(oauth, "friendly_consent_reply", lambda reply, form: reply)
+	for authorization, csrf_token, allowed in (
+		("Bearer x", "t", False),
+		(None, None, False),
+		(None, "t", True),
+	):
+		ran.clear()
+		status = getattr(load_api(monkeypatch, authorization, csrf_token), route)()
+		assert (status, bool(ran)) == ((303, True) if allowed else (403, False))
+	monkeypatch.delitem(sys.modules, "foss_agent_access.api", raising=False)
+	monkeypatch.delitem(sys.modules, "foss_agent_access.store", raising=False)

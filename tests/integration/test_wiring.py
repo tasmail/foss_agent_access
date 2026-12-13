@@ -28,7 +28,7 @@ def call_mcp(user, ip):
 		"user": email(user),
 		"client_id": "aac_wiring",
 		"name": "gwiring",
-		"scope": "agent.read",
+		"scope": "agent",
 		"resource": RESOURCE,
 	}
 	frappe.local.flags[auth.TOKEN_FLAG] = "present"
@@ -71,7 +71,7 @@ def test_the_endpoint_answers_401_to_a_session_that_is_not_the_tokens_user():
 		"user": email("bob"),
 		"client_id": "x",
 		"name": "g",
-		"scope": "agent.read",
+		"scope": "agent",
 	}
 	frappe.local.flags[auth.TOKEN_FLAG] = "present"
 	set_request("POST", config.MCP_PATH, data="{}", content_type="application/json")

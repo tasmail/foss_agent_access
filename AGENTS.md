@@ -5,10 +5,11 @@ Rules for AI coding agents and humans working in this repository. The plan of th
 
 ## Scope and status
 
-The app will make a Frappe v15 site a remote MCP server with its own OAuth authorization, so that users connect their own AI
-assistants to their own account. Built: the skeleton (work package A1) and OAuth (A2: settings switch, tables, client registry, metadata routes, CORS,
-authorize, consent, token, revoke, token confinement), the MCP endpoint with the read tools (A3), the user's pages (A5), the policy table and drafts (A4). The log and the limits (A6) are built too; what is left is the later work of the plan (release rows, docs, the freshness job). Nothing is installed on a site. Do not add a feature, a DocType or an endpoint
-that the plan does not assign to the work package being done; scope changes need the owner's word and a plan change.
+The app makes a Frappe v15 site a remote MCP server with its own OAuth authorization, so that users connect their own AI
+assistants to their own account: dynamic client registration, consent, tokens, confinement, read tools, `create_draft`,
+the "Connected assistants" page, the log and the call limit (see the README). The owner keeps it small: one switch, one
+scope, a fixed denylist, no rules or roles tables. Do not add a feature, a setting, a DocType or an endpoint without the
+owner's word; prefer deleting to adding.
 
 ## How work is done
 
@@ -39,7 +40,7 @@ Plan approval never authorises a side effect, a merge or a deploy. Nothing is pu
   named in the README with its licence.
 - No `override_whitelisted_methods` (only the last override of a method wins, so apps collide).
 - Customer texts say "AI assistant" («ШІ-помічник»); the technical names (`foss_agent_access`, the DocTypes `Agent Access *`, the
-  scopes `agent.read` and `agent.draft`) stay admin-facing.
+  scope `agent`) stay admin-facing.
 - Fail closed: any error in an authentication, confinement or policy check refuses the request.
 - Our tokens are accepted only by `auth.authenticate` on the MCP endpoint path. A new route must never read a token of ours
   and `tests/test_surface.py` lists the allowed routes: adding one changes that list on purpose.
@@ -47,7 +48,6 @@ Plan approval never authorises a side effect, a merge or a deploy. Nothing is pu
 ## Code conventions
 
 - Frappe v15 only (`frappe>=15,<16` in `[tool.bench.frappe-dependencies]`, `dependencies = []` in `pyproject.toml`), flit, Python `>=3.10`.
-  A Frappe upgrade is guarded by the version-pin test (`tests/test_skeleton.py`).
 - **Tabs**, line length 110 (`ruff format`).
 - Commit messages: one imperative English sentence without a prefix ("Add ...", "Fix ..."), one logical change per commit.
 - Unit tests run without a bench; `tests/integration` runs in the bench job of CI (see the README) and is skipped without Frappe. Logic lives in modules that do not import Frappe at module level and take the database as a

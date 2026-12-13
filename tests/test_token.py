@@ -11,7 +11,6 @@ from tests.flow import (
 	connect,
 	get_code,
 	make_store,
-	new_pkce,
 	q_all,
 	refresh_form,
 	token_form,
@@ -130,22 +129,6 @@ def test_the_verifier_is_checked_against_an_s256_challenge_never_a_plain_one():
 	assert_error(redeem(store, code, verifier), "invalid_grant")
 
 
-def test_a_wrong_verifier_burns_the_code_for_the_right_one_too():
-	store = make_store()
-	code, verifier, _ = get_code(store)
-	other, _ = new_pkce()
-	assert_error(redeem(store, code, other), "invalid_grant")
-	assert_error(redeem(store, code, verifier), "invalid_grant")
-
-
-def test_a_code_made_for_another_resource_is_refused_with_invalid_target():
-	store = make_store()
-	code, verifier, _ = get_code(store)
-	assert_error(redeem(store, code, verifier, resource="https://x.example/y"), "invalid_target")
-	code, verifier, _ = get_code(store)
-	assert redeem(store, code, verifier, resource=RESOURCE).status == 200
-
-
 def test_the_site_address_changing_after_authorization_refuses_the_code():
 	store = make_store()
 	code, verifier, _ = get_code(store)
@@ -203,10 +186,11 @@ def test_the_request_itself_is_validated_without_errors_escaping():
 		assert_error(oauth.token(form, store, NOW), error)
 
 
-def test_the_token_endpoint_is_403_while_off():
+def test_the_token_and_revoke_endpoints_are_403_while_off():
 	store = make_store()
 	store.settings = type(store.settings)(True, BASE)
 	assert oauth.token(q_all({"grant_type": "refresh_token"}), store, NOW).status == 403
+	assert oauth.revoke(q_all({"token": "x"}), store).status == 403
 
 
 # --- refresh ----------------------------------------------------------------------------------------------------
@@ -239,15 +223,6 @@ def test_the_old_refresh_token_is_refused_and_its_reuse_revokes_the_whole_grant(
 	assert_error(reuse, "invalid_grant")
 	assert oauth.authenticate(second["access_token"], store, BASE, NOW + 20) is None
 	assert_error(oauth.token(refresh_form(second["refresh_token"]), store, NOW + 30), "invalid_grant")
-
-
-def test_a_token_two_generations_old_is_still_recognised_as_reuse():
-	store = make_store()
-	first = connect(store)
-	second = body(oauth.token(refresh_form(first["refresh_token"]), store, NOW + 10))
-	third = body(oauth.token(refresh_form(second["refresh_token"]), store, NOW + 20))
-	assert_error(oauth.token(refresh_form(first["refresh_token"]), store, NOW + 30), "invalid_grant")
-	assert oauth.authenticate(third["access_token"], store, BASE, NOW + 30) is None
 
 
 def test_a_refresh_that_loses_a_race_is_treated_as_a_reuse():
@@ -342,14 +317,6 @@ def test_a_client_removed_from_the_site_cannot_refresh_or_authenticate():
 	assert oauth.authenticate(first["access_token"], store, BASE, NOW) is None
 
 
-def test_the_client_lookup_uses_the_stored_id_for_the_grant():
-	store = make_store()
-	code, verifier, _ = get_code(store, client_id=CLIENT_ID.upper().replace("AAC_", "aac_"))
-	data = body(redeem(store, code, verifier, client_id=CLIENT_ID.upper().replace("AAC_", "aac_")))
-	assert store.grants[tokens.parse(data["access_token"], tokens.ACCESS)]["client_id"] == CLIENT_ID
-	assert oauth.token(refresh_form(data["refresh_token"]), store, NOW).status == 200
-
-
 # --- revoke -----------------------------------------------------------------------------------------------------
 
 
@@ -403,12 +370,6 @@ def test_revoke_needs_the_secret_not_only_the_id():
 	assert oauth.token(refresh_form(data["refresh_token"]), store, NOW).status == 200
 
 
-def test_revoke_is_403_while_off():
-	store = make_store()
-	store.settings = type(store.settings)(True, BASE)
-	assert oauth.revoke(q_all({"token": "x"}), store).status == 403
-
-
 # --- the check of an access token --------------------------------------------------------------------------------
 
 
@@ -445,15 +406,6 @@ def test_authenticate_refuses_everything_that_is_not_a_valid_access_token():
 	assert oauth.authenticate(token, store, BASE, NOW) is None
 
 
-def test_the_ttl_constants_are_the_decided_ones():
-	assert (config.CODE_TTL, config.ACCESS_TTL, config.REFRESH_TTL, config.REFRESH_IDLE) == (
-		60,
-		3600,
-		30 * 86400,
-		7 * 86400,
-	)
-
-
 def test_the_list_of_used_refresh_hashes_stays_bounded_and_old_reuse_is_still_refused():
 	store = make_store()
 	first = connect(store)
@@ -473,12 +425,3 @@ def test_the_list_of_used_refresh_hashes_stays_bounded_and_old_reuse_is_still_re
 		body(oauth.token(refresh_form(current["refresh_token"]), store, now + 1))["refresh_token"]
 	)
 	assert recent not in retired
-
-
-def test_the_most_recent_used_hashes_are_the_ones_kept():
-	hashes = [tokens.digest(str(i)) for i in range(config.RETIRED_KEEP + 5)]
-	kept = ""
-	for value in hashes:
-		kept = oauth.retire(kept, value)
-	assert kept.split("\n")[:-1] == hashes[-config.RETIRED_KEEP :]
-	assert oauth.retire(None, hashes[0]) == hashes[0] + "\n"

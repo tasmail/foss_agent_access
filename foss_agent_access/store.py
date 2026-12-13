@@ -1,7 +1,6 @@
 """The database and cache behind the OAuth layer: the only module besides the DocType controllers that touches Frappe.
 
-It needs a bench to run for real; unit tests replace it with `tests/fakes.py` for the logic, and run this module against a
-recorder of `frappe.db` (`tests/test_store.py`) to pin the SQL guards. The SQL is kept to single statements whose effect
+It needs a bench: unit tests replace it with `tests/fakes.py`, and `tests/integration` runs it on a real database. The SQL is kept to single statements whose effect
 is easy to read. Time values are epoch seconds (Float fields).
 
 A lost race is reported to the caller as `False`, never raised: MariaDB 11.6 and later with snapshot isolation answers a

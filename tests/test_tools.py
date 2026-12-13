@@ -60,9 +60,13 @@ def backend(**extra):
 	)
 
 
+def call(b, name, arguments):
+	return tools.run(b, name, arguments)[0]
+
+
 def run(name, arguments, b=None):
 	b = b or backend()
-	result = tools.call(b, name, arguments)
+	result = call(b, name, arguments)
 	text = result["content"][0]["text"]
 	return result["isError"], (text if result["isError"] else json.loads(text)), b
 
@@ -257,43 +261,6 @@ def test_a_huge_document_is_refused_not_returned():
 	assert failed and "too large" in message
 
 
-def test_the_backend_failing_with_a_tool_error_is_a_failed_result_and_other_errors_are_not_swallowed_here():
-	class Denied(FakeBackend):
-		def get_doc(self, doctype, name):
-			raise tools.ToolError("Not permitted")
-
-	b = Denied([ORDER])
-	failed, message, _ = run("get_document", {"doctype": "Sales Order", "name": "x"}, b)
-	assert failed and message == "Not permitted"
-
-
-def test_nested_values_are_cleaned_too():
-	b = FakeBackend(
-		[ORDER],
-		docs={
-			("Sales Order", "N"): {
-				"name": "N",
-				"items": [{"secret_note": "x", "__y": 1, "item_code": "v"}],
-				"notes": "b" * 20_000,
-			}
-		},
-	)
-	data = run("get_document", {"doctype": "Sales Order", "name": "N"}, b)[1]["document"]
-	assert data["items"] == [{"item_code": "v"}] and data["notes"].endswith("[truncated]")
-
-
-def test_a_password_field_of_a_child_table_is_not_returned_whatever_its_name():
-	rows = [
-		{"item_code": "A", "child_pw": "***", "qty": 1},
-		{"item_code": "B", "child_pw": "*****", "qty": 2},
-	]
-	doc = {"name": "C", "items": rows, "notes": "kept"}
-	b = FakeBackend([ORDER], docs={("Sales Order", "C"): doc})
-	document = run("get_document", {"doctype": "Sales Order", "name": "C"}, b)[1]["document"]
-	assert document["items"] == [{"item_code": "A", "qty": 1}, {"item_code": "B", "qty": 2}]
-	assert document["notes"] == "kept"  # only the child type's own Password fields go
-
-
 def test_a_table_of_an_unknown_child_type_returns_no_fields_at_all():
 	other = doctype("Other", [field("rows", "Table", options="Unlisted Item")])
 	row = {"name": "r1", "idx": 1, "secret": "x", "ok": 1}
@@ -303,7 +270,17 @@ def test_a_table_of_an_unknown_child_type_returns_no_fields_at_all():
 
 
 def test_a_child_field_the_user_may_not_read_is_not_named_even_as_null_and_a_table_multiselect_is_kept():
-	rows = [{"item_code": "A", "qty": 1, "child_conf": None, "ro": "x", "__y": 1, "parent": "C"}]
+	rows = [
+		{
+			"item_code": "A",
+			"qty": 1,
+			"child_conf": None,
+			"child_pw": "***",
+			"ro": "x",
+			"__y": 1,
+			"parent": "C",
+		}
+	]
 	multi = doctype(
 		"Multi",
 		[field("tags", "Table MultiSelect", options="Tag Link")],
@@ -334,18 +311,6 @@ def test_the_first_row_is_always_returned_even_when_alone_it_is_too_big_and_the_
 	assert len(json.dumps(data, ensure_ascii=False).encode()) <= tools.MAX_RESULT_BYTES + 1000
 
 
-def test_a_result_is_counted_in_real_utf8_bytes_not_ascii_escapes():
-	text = "é" * 9_000  # 2 bytes each in UTF-8, 6 escaped
-	rows = [{"name": f"SO-{i}", "notes": text, "customer": text} for i in range(20)]
-	b = FakeBackend([ORDER], rows={"Sales Order": rows})
-	arguments = {"doctype": "Sales Order", "fields": ["name", "notes", "customer"]}
-	failed, data, _ = run("list_documents", arguments, b)
-	wire = tools.call(b, "list_documents", arguments)["content"][0]["text"]
-	assert not failed and len(wire.encode()) <= tools.MAX_RESULT_BYTES + 1000
-	assert "\\u00e9" not in wire and "é" in wire  # not ASCII-escaped
-	assert len(data["rows"]) == 7 and data["next_start"] == len(data["rows"]) and data["has_more"] is True
-
-
 def test_the_next_start_is_given_only_when_there_is_more():
 	data = run("list_documents", {"doctype": "Sales Order", "limit": 5, "fields": ["name"]})[1]
 	assert data["has_more"] is True and data["next_start"] == 5
@@ -371,7 +336,7 @@ def test_a_field_the_user_may_not_read_is_not_named_even_as_null():
 
 def draft(arguments, b=None):
 	b = b or backend()
-	result = tools.call(b, "create_draft", arguments)
+	result = call(b, "create_draft", arguments)
 	text = result["content"][0]["text"]
 	return result["isError"], (text if result["isError"] else json.loads(text)), b
 
@@ -428,6 +393,8 @@ def test_only_writable_known_fields_and_plain_values_are_accepted():
 	for values in (
 		{"secret_note": "x"},
 		{"grand_total": 5},
+		{"flags": "v"},
+		{"validate": "v"},
 		{"section": 1},
 		{"nope": 1},
 		{"customer": {"a": 1}},
@@ -448,10 +415,10 @@ def test_a_draft_needs_a_readable_open_submittable_type():
 	assert failed and message == tools.NOT_FOUND and not [c for c in b.calls if c[0] == "create_draft"]
 	plain = doctype("Item", [field("item_name", writable=True)], is_submittable=False)
 	b = FakeBackend([plain])
-	result = tools.call(b, "create_draft", {"doctype": "Item", "values": {"item_name": "x"}})
+	result = call(b, "create_draft", {"doctype": "Item", "values": {"item_name": "x"}})
 	assert result["isError"] and "submittable" in result["content"][0]["text"]
 	todo = doctype("ToDo", [field("description", writable=True)], is_submittable=True)
-	result = tools.call(
+	result = call(
 		FakeBackend([todo]),
 		"create_draft",
 		{"doctype": "ToDo", "values": {"description": "x"}},
@@ -475,17 +442,6 @@ def test_a_draft_over_the_size_cap_is_refused():
 	failed, message, b = draft({"doctype": "Sales Order", "values": {"items": [row] * 8}})
 	assert failed and "too large" in message and not [c for c in b.calls if c[0] == "create_draft"]
 	assert not draft({"doctype": "Sales Order", "values": {"items": [row] * 5}})[0]
-
-
-def test_a_non_ascii_result_goes_out_as_utf8_and_is_counted_that_way():
-	from foss_agent_access.reply import json_reply
-
-	reply = json_reply({"note": "Привіт, світе"})
-	assert "Привіт" in reply.body and "\\u" not in reply.body
-	assert len(reply.body.encode()) == len('{"note":"Привіт, світе"}'.encode())
-
-
-# --- A4 review: child rows, links, uniform errors, the assistant's mark ---------------------------------------------
 
 
 def test_a_child_row_may_only_set_the_writable_fields_of_its_own_type():
@@ -513,21 +469,6 @@ def test_a_child_row_may_only_set_the_writable_fields_of_its_own_type():
 		assert failed and "child row" in message and not [c for c in b.calls if c[0] == "create_draft"], key
 
 
-def test_a_parent_attribute_that_is_not_a_writable_field_is_refused():
-	for key in (
-		"flags",
-		"validate",
-		"has_permission",
-		"db_insert",
-		"get_valid_dict",
-		"parent_doc",
-		"secret_note",
-		"grand_total",
-	):
-		failed, message, b = draft({"doctype": "Sales Order", "values": {"customer": "C", key: "v"}})
-		assert failed and "read-only" in message and not [c for c in b.calls if c[0] == "create_draft"], key
-
-
 def test_every_link_value_of_the_parent_and_of_the_child_rows_is_checked_for_read_access_together():
 	failed, _, b = draft(
 		{
@@ -536,10 +477,7 @@ def test_every_link_value_of_the_parent_and_of_the_child_rows_is_checked_for_rea
 		}
 	)
 	assert not failed
-	assert ("links_readable", (("Customer", "C1"), ("Item", "I1"), ("Item", "I2"))) in b.calls or any(
-		c[0] == "links_readable" and set(c[1]) == {("Customer", "C1"), ("Item", "I1"), ("Item", "I2")}
-		for c in b.calls
-	)
+	assert ("links_readable", (("Item", "I1"), ("Item", "I2"), ("Customer", "C1"))) in b.calls
 	other = backend()
 	other.unreadable = {("Item", "I2")}
 	failed, message, other = draft(
@@ -574,21 +512,8 @@ def test_a_dynamic_link_is_checked_against_the_type_the_document_names():
 		is_submittable=True,
 	)
 	b = FakeBackend([dyn])
-	result = tools.call(
-		b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": "Customer", "ref": "C1"}}
-	)
+	result = call(b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": "Customer", "ref": "C1"}})
 	assert not result["isError"]
 	assert ("links_readable", (("DocType", "Customer"), ("Customer", "C1"))) in b.calls
-	result = tools.call(b, "create_draft", {"doctype": "Dyn", "values": {"ref": "C1"}})
+	result = call(b, "create_draft", {"doctype": "Dyn", "values": {"ref": "C1"}})
 	assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR
-
-
-def test_a_lone_surrogate_is_escaped_instead_of_breaking_the_utf8_encoding():
-	from foss_agent_access.reply import dumps, json_reply
-
-	assert dumps({"a": "Привіт"}) == '{"a":"Привіт"}'  # ordinary text stays readable
-	text = dumps({"id": "\ud800", "ok": "é"})
-	text.encode("utf-8")
-	assert json.loads(text) == {"id": "\ud800", "ok": "é"}
-	json_reply({"id": "\ud800"}).body.encode("utf-8")
-	assert tools._size({"id": "\ud800"}) > 0

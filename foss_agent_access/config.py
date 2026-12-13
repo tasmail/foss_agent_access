@@ -33,8 +33,6 @@ DISCONNECT_PATH = API_PREFIX + DISCONNECT_METHOD
 CONSENT_PAGE = "/assistant-consent"
 CONNECTIONS_PAGE = "/assistant-connections"
 
-WELL_KNOWN_PRM = "/.well-known/oauth-protected-resource"
-WELL_KNOWN_ASM = "/.well-known/oauth-authorization-server"
 
 # One scope: what the user may read, and drafts the user then submits in Desk. A requested scope is ignored (RFC 6749 3.3).
 SCOPE = "agent"

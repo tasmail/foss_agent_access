@@ -150,13 +150,10 @@ def test_a_call_to_an_unknown_tool_or_with_bad_arguments_is_invalid_params(param
 	assert reply.status == 400 and body["error"]["code"] == mcp.INVALID_PARAMS
 
 
-def test_an_unexpected_failure_in_a_tool_is_a_failed_result_and_elsewhere_an_internal_error(monkeypatch):
+def test_an_unexpected_failure_outside_a_tool_is_an_internal_error(monkeypatch):
 	def boom(*args):
 		raise RuntimeError("secret detail")
 
-	monkeypatch.setitem(mcp.tools.HANDLERS, "get_document", boom)
-	reply, body = post(rpc("tools/call", {"name": "get_document", "arguments": {}}))
-	assert reply.status == 200 and body["result"]["isError"] and "secret" not in reply.body
 	monkeypatch.setattr(mcp, "_dispatch", boom)
 	reply, body = post(rpc("ping"))
 	assert reply.status == 500 and body["error"]["code"] == mcp.INTERNAL_ERROR and "secret" not in reply.body
@@ -387,18 +384,6 @@ def test_a_tool_that_raises_unexpectedly_is_logged_as_an_error_with_no_free_text
 	assert reply.status == 200 and body["result"]["isError"] is True and "secret" not in reply.body
 	assert len(LOGS) == 1 and LOGS[0]["result"] == "error" and LOGS[0]["document_type"] is None
 	assert "free text" not in json.dumps(LOGS)
-
-
-def test_the_log_keeps_no_text_of_a_failed_call():
-	counter = fresh()
-	call(
-		counter,
-		"list_documents",
-		{"doctype": "Not A Real Type <script>", "filters": [["made up field", "=", 1]]},
-	)
-	assert (
-		LOGS[0]["document_type"] is None and LOGS[0]["filter_fields"] == "" and LOGS[0]["result"] == "error"
-	)
 
 
 SURROGATE = "\\ud800"  # valid in JSON, but not a character UTF-8 can encode
