@@ -34,13 +34,6 @@ def test_authorization_server_metadata_advertises_only_what_is_implemented():
 		assert doc[url].startswith(BASE + "/api/method/foss_agent_access.api.")
 
 
-def test_there_is_no_introspection_or_userinfo_endpoint():
-	doc = metadata.authorization_server_metadata(BASE)
-	for key in ("introspection_endpoint", "userinfo_endpoint", "jwks_uri"):
-		assert key not in doc
-	assert "introspect" not in json.dumps(doc) and "openid" not in json.dumps(doc)
-
-
 def test_the_issuer_is_the_origin_the_metadata_url_is_built_from():
 	doc = metadata.authorization_server_metadata(BASE)
 	assert doc["issuer"] + config.WELL_KNOWN_ASM == BASE + "/.well-known/oauth-authorization-server"

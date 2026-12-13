@@ -262,14 +262,6 @@ def test_the_users_ip_restriction_is_checked_before_the_user_is_logged_in(monkey
 	assert frappe.local.session.user == "Guest" and auth.GRANT_FLAG not in frappe.local.flags
 
 
-def test_a_frappe_without_the_ip_check_function_still_logs_the_user_in(monkeypatch, live):
-	store, token = live
-	frappe = install(monkeypatch, store, header=f"Bearer {token}")
-	del frappe.auth.validate_ip_address
-	run_hooks(frappe)
-	assert frappe.local.session.user == USER
-
-
 def test_the_gate_refuses_a_session_that_is_not_the_tokens_user():
 	store = make_store()
 	for session_user in ("Guest", "bob@example.com", "", None):

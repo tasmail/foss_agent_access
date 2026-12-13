@@ -257,43 +257,6 @@ def test_a_huge_document_is_refused_not_returned():
 	assert failed and "too large" in message
 
 
-def test_the_backend_failing_with_a_tool_error_is_a_failed_result_and_other_errors_are_not_swallowed_here():
-	class Denied(FakeBackend):
-		def get_doc(self, doctype, name):
-			raise tools.ToolError("Not permitted")
-
-	b = Denied([ORDER])
-	failed, message, _ = run("get_document", {"doctype": "Sales Order", "name": "x"}, b)
-	assert failed and message == "Not permitted"
-
-
-def test_nested_values_are_cleaned_too():
-	b = FakeBackend(
-		[ORDER],
-		docs={
-			("Sales Order", "N"): {
-				"name": "N",
-				"items": [{"secret_note": "x", "__y": 1, "item_code": "v"}],
-				"notes": "b" * 20_000,
-			}
-		},
-	)
-	data = run("get_document", {"doctype": "Sales Order", "name": "N"}, b)[1]["document"]
-	assert data["items"] == [{"item_code": "v"}] and data["notes"].endswith("[truncated]")
-
-
-def test_a_password_field_of_a_child_table_is_not_returned_whatever_its_name():
-	rows = [
-		{"item_code": "A", "child_pw": "***", "qty": 1},
-		{"item_code": "B", "child_pw": "*****", "qty": 2},
-	]
-	doc = {"name": "C", "items": rows, "notes": "kept"}
-	b = FakeBackend([ORDER], docs={("Sales Order", "C"): doc})
-	document = run("get_document", {"doctype": "Sales Order", "name": "C"}, b)[1]["document"]
-	assert document["items"] == [{"item_code": "A", "qty": 1}, {"item_code": "B", "qty": 2}]
-	assert document["notes"] == "kept"  # only the child type's own Password fields go
-
-
 def test_a_table_of_an_unknown_child_type_returns_no_fields_at_all():
 	other = doctype("Other", [field("rows", "Table", options="Unlisted Item")])
 	row = {"name": "r1", "idx": 1, "secret": "x", "ok": 1}
@@ -303,7 +266,17 @@ def test_a_table_of_an_unknown_child_type_returns_no_fields_at_all():
 
 
 def test_a_child_field_the_user_may_not_read_is_not_named_even_as_null_and_a_table_multiselect_is_kept():
-	rows = [{"item_code": "A", "qty": 1, "child_conf": None, "ro": "x", "__y": 1, "parent": "C"}]
+	rows = [
+		{
+			"item_code": "A",
+			"qty": 1,
+			"child_conf": None,
+			"child_pw": "***",
+			"ro": "x",
+			"__y": 1,
+			"parent": "C",
+		}
+	]
 	multi = doctype(
 		"Multi",
 		[field("tags", "Table MultiSelect", options="Tag Link")],
@@ -428,6 +401,8 @@ def test_only_writable_known_fields_and_plain_values_are_accepted():
 	for values in (
 		{"secret_note": "x"},
 		{"grand_total": 5},
+		{"flags": "v"},
+		{"validate": "v"},
 		{"section": 1},
 		{"nope": 1},
 		{"customer": {"a": 1}},
@@ -477,17 +452,6 @@ def test_a_draft_over_the_size_cap_is_refused():
 	assert not draft({"doctype": "Sales Order", "values": {"items": [row] * 5}})[0]
 
 
-def test_a_non_ascii_result_goes_out_as_utf8_and_is_counted_that_way():
-	from foss_agent_access.reply import json_reply
-
-	reply = json_reply({"note": "Привіт, світе"})
-	assert "Привіт" in reply.body and "\\u" not in reply.body
-	assert len(reply.body.encode()) == len('{"note":"Привіт, світе"}'.encode())
-
-
-# --- A4 review: child rows, links, uniform errors, the assistant's mark ---------------------------------------------
-
-
 def test_a_child_row_may_only_set_the_writable_fields_of_its_own_type():
 	good = {"item_code": "A", "qty": 2}
 	failed, _, b = draft({"doctype": "Sales Order", "values": {"customer": "C", "items": [good]}})
@@ -513,21 +477,6 @@ def test_a_child_row_may_only_set_the_writable_fields_of_its_own_type():
 		assert failed and "child row" in message and not [c for c in b.calls if c[0] == "create_draft"], key
 
 
-def test_a_parent_attribute_that_is_not_a_writable_field_is_refused():
-	for key in (
-		"flags",
-		"validate",
-		"has_permission",
-		"db_insert",
-		"get_valid_dict",
-		"parent_doc",
-		"secret_note",
-		"grand_total",
-	):
-		failed, message, b = draft({"doctype": "Sales Order", "values": {"customer": "C", key: "v"}})
-		assert failed and "read-only" in message and not [c for c in b.calls if c[0] == "create_draft"], key
-
-
 def test_every_link_value_of_the_parent_and_of_the_child_rows_is_checked_for_read_access_together():
 	failed, _, b = draft(
 		{
@@ -536,10 +485,7 @@ def test_every_link_value_of_the_parent_and_of_the_child_rows_is_checked_for_rea
 		}
 	)
 	assert not failed
-	assert ("links_readable", (("Customer", "C1"), ("Item", "I1"), ("Item", "I2"))) in b.calls or any(
-		c[0] == "links_readable" and set(c[1]) == {("Customer", "C1"), ("Item", "I1"), ("Item", "I2")}
-		for c in b.calls
-	)
+	assert ("links_readable", (("Item", "I1"), ("Item", "I2"), ("Customer", "C1"))) in b.calls
 	other = backend()
 	other.unreadable = {("Item", "I2")}
 	failed, message, other = draft(

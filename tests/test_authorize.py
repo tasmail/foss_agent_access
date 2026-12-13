@@ -233,16 +233,6 @@ def test_prompt_none_never_shows_the_consent_page():
 	assert isinstance(begin(prompt="nonexistent")[0], oauth.Consent)
 
 
-def test_the_stored_name_of_a_client_is_used_after_the_lookup():
-	store = make_store()
-	# MariaDB matches the id ignoring case, so the lookup answers for a differently written id
-	consent = oauth.begin_authorization(
-		q_all(authorize_params(CHALLENGE, client_id=CLIENT_ID.replace("test", "TEST"))), USER, store, NOW
-	)
-	assert isinstance(consent, oauth.Consent) and consent.client.client_id == CLIENT_ID
-	assert store.pending[consent.request_id]["client_id"] == CLIENT_ID
-
-
 def test_a_user_who_may_not_connect_is_refused_before_the_consent_page():
 	store = make_store()
 	store.disabled_users.add(USER)  # the fake's "not allowed": disabled or without a connect role

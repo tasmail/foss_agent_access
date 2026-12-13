@@ -33,9 +33,6 @@ class FakeStore:
 	def count_clients(self):
 		return len(self.clients)
 
-	def client_redirect_uris(self):
-		return [uri for row in self.clients.values() for uri in row["redirect_uris"]]
-
 	def incr(self, key, amount, ttl):
 		self.ttls[key] = ttl
 		self.counters[key] = self.counters.get(key, 0) + amount

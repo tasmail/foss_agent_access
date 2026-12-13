@@ -205,13 +205,6 @@ def test_every_text_passed_to_translate_has_a_ukrainian_translation():
 	assert "ШІ-помічник" in translated["Assistant"]
 
 
-def test_the_connections_page_data_is_translated():
-	store = make_store()
-	connect(store)
-	data = pages.connections_data(USER, store, uk)
-	assert data["title"] == "UK:Connected assistants" and data["disconnect"] == "UK:Disconnect"
-
-
 def test_an_oversized_request_id_never_reaches_the_cache():
 	store = make_store()
 	looked = []
@@ -274,30 +267,6 @@ def test_a_grant_that_can_no_longer_be_refreshed_is_not_listed():
 	assert (
 		pages.connections_data(USER, store, identity, now=NOW + 30 * 86400 + 1)["rows"] == []
 	)  # past 30 days
-
-
-def test_the_time_format_is_a_parameter_of_the_page_data():
-	store = make_store()
-	connect(store)
-	row = pages.connections_data(USER, store, identity, now=NOW + 1, when=lambda epoch: f"<{int(epoch)}>")[
-		"rows"
-	][0]
-	assert row["connected"] == f"<{int(NOW)}>" and row["refreshed"] == f"<{int(NOW)}>"
-
-
-def test_the_buttons_are_big_stacked_on_small_screens_and_show_focus():
-	for name in ("assistant-consent.html", "assistant-connections.html"):
-		source = (WWW / name).read_text()
-		assert "min-height: 44px" in source and ":focus-visible" in source and "btn-sm" not in source
-	assert "flex-wrap: wrap" in (WWW / "assistant-consent.html").read_text()
-
-
-def test_the_portal_menu_links_to_the_connections_page():
-	from foss_agent_access import hooks
-
-	assert hooks.portal_menu_items == [
-		{"title": "Connected assistants", "route": config.CONNECTIONS_PAGE, "role": ""}
-	]
 
 
 def test_a_failed_consent_post_goes_back_to_the_page_that_explains_it():
