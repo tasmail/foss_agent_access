@@ -13,11 +13,11 @@
 	{% else %}
 	<dl>
 		<dt>{{ labels.assistant | e }}</dt>
-		<dd><strong>{{ assistant | e }}</strong> ({{ origin | e }})</dd>
+		<dd><strong>{{ assistant | e }}</strong> <span class="text-muted">({{ unverified | e }})</span></dd>
 		<dt>{{ labels.user | e }}</dt>
 		<dd>{{ user | e }}</dd>
 		<dt>{{ labels.returns | e }}</dt>
-		<dd><strong>{{ returns_to | e }}</strong></dd>
+		<dd class="lead"><strong>{{ returns_to | e }}</strong></dd>
 	</dl>
 	{% if local_warning %}
 	<p class="alert alert-warning">{{ local_warning | e }}</p>

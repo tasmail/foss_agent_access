@@ -54,28 +54,50 @@ class FrappeStore:
 	def get_settings(self):
 		return Settings(bool(frappe.db.get_single_value(SETTINGS, "disabled")), frappe.utils.get_url())
 
-	def get_admin_client(self, client_id):
-		row = frappe.db.get_value(
-			CLIENT, client_id, ["name", "display_name", "loopback", "owner"], as_dict=True
-		)
+	# --- clients: the redirect URIs are kept one per line ---
+
+	def get_client(self, client_id):
+		row = frappe.db.get_value(CLIENT, client_id, ["name", "display_name", "redirect_uris"], as_dict=True)
 		if not row:
 			return None
-		uris = frappe.db.sql_list(
-			"select uri from `tabAgent Access Redirect URI` where parent = %s and parenttype = %s order by idx",
-			(client_id, CLIENT),
-		)
 		return {
 			"client_id": row.name,
 			"name": row.display_name,
-			"loopback": bool(row.loopback),
-			"redirect_uris": uris,
-			"added_by": row.owner,
+			"redirect_uris": (row.redirect_uris or "").split("\n"),
 		}
 
-	def admin_redirect_uris(self):
-		return frappe.db.sql_list(
-			"select uri from `tabAgent Access Redirect URI` where parenttype = %s", CLIENT
+	def add_client(self, client_id, name, redirect_uris):
+		frappe.get_doc(
+			{
+				"doctype": CLIENT,
+				"name": client_id,
+				"display_name": name,
+				"redirect_uris": "\n".join(redirect_uris),
+			}
+		).insert(ignore_permissions=True)
+
+	def count_clients(self):
+		return frappe.db.count(CLIENT)
+
+	def delete_unused_clients(self, now):
+		"""Delete the clients without a live grant: after a day when they never had a grant, after 30 days otherwise."""
+		frappe.db.sql(
+			f"""delete from `tab{CLIENT}` where name not in (select client_id from `tab{GRANT}`
+			where revoked = 0 and refresh_expires > %(now)s and client_id is not null) and (creation < %(month)s
+			or (creation < %(day)s and name not in (select client_id from `tab{GRANT}` where client_id is not null)))""",
+			{
+				"now": now,
+				"month": frappe.utils.add_days(frappe.utils.now_datetime(), -30),
+				"day": frappe.utils.add_days(frappe.utils.now_datetime(), -1),
+			},
 		)
+
+	def client_redirect_uris(self):
+		return [
+			uri
+			for text in frappe.db.sql_list(f"select redirect_uris from `tab{CLIENT}`")
+			for uri in (text or "").split("\n")
+		]
 
 	# --- the consent request waiting for the user: cache only, it lives 10 minutes ---
 
@@ -184,9 +206,6 @@ class FrappeStore:
 
 	def add_log(self, entry):
 		frappe.get_doc({"doctype": LOG, **entry}).insert(ignore_permissions=True)
-
-	def full_name(self, user):
-		return frappe.utils.get_fullname(user)
 
 	def user_allowed(self, user):
 		"""An enabled System User other than Administrator (D5); Website Users and guests never."""

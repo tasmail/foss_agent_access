@@ -9,35 +9,42 @@ class FakeStore:
 
 	def __init__(self, disabled=False, address="https://erp.example.com"):
 		self.settings = Settings(disabled, address)
-		self.admin_clients = {}
+		self.clients = {}
 		self.pending, self.codes, self.grants = {}, {}, {}
 		self.counters, self.logs = {}, []
-		self.ttls = {}
+		self.ttls, self.deleted_unused = {}, []
 		self.disabled_users = set()
-		self.full_names = {}
 		self.before_rotate = None  # a callable run between the read and the swap: a concurrent request
 
 	def get_settings(self):
 		return self.settings
 
-	def get_admin_client(self, client_id):
+	def get_client(self, client_id):
 		"""Like MariaDB: the lookup ignores case and trailing spaces, and the row carries its stored name."""
 		wanted = client_id.rstrip(" ").casefold()
-		for stored, row in self.admin_clients.items():
+		for stored, row in self.clients.items():
 			if stored.casefold() == wanted:
 				return {**row, "client_id": stored}
 		return None
 
-	def admin_redirect_uris(self):
-		return [uri for row in self.admin_clients.values() for uri in row["redirect_uris"]]
+	def add_client(self, client_id, name, redirect_uris):
+		self.clients[client_id] = {"name": name, "redirect_uris": list(redirect_uris)}
 
-	def add_admin_client(self, client_id, name, redirect_uris, loopback=False, added_by="admin@example.com"):
-		self.admin_clients[client_id] = {
-			"name": name,
-			"redirect_uris": list(redirect_uris),
-			"loopback": loopback,
-			"added_by": added_by,
+	def count_clients(self):
+		return len(self.clients)
+
+	def delete_unused_clients(self, now):
+		"""Like the real store, without the age: deletes the clients that have no live grant."""
+		self.deleted_unused.append(now)
+		live = {
+			g["client_id"]
+			for g in self.grants.values()
+			if not g.get("revoked") and g.get("refresh_expires", 0) > now
 		}
+		self.clients = {cid: row for cid, row in self.clients.items() if cid in live}
+
+	def client_redirect_uris(self):
+		return [uri for row in self.clients.values() for uri in row["redirect_uris"]]
 
 	def incr(self, key, amount, ttl):
 		self.ttls[key] = ttl
@@ -103,9 +110,6 @@ class FakeStore:
 
 	def revoke_grant(self, grant_name):
 		self.grants[grant_name]["revoked"] = True
-
-	def full_name(self, user):
-		return self.full_names.get(user, user)
 
 	def user_allowed(self, user):
 		return user not in self.disabled_users

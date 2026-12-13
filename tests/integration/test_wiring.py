@@ -1,8 +1,10 @@
 """The thin Frappe-bound wrappers (`mcp.py`, `api.py`) called with a request built by hand: the address, the log writer."""
 
 import json
+import random
 
 import frappe
+import pytest
 from werkzeug.test import EnvironBuilder
 from werkzeug.wrappers import Request
 
@@ -133,3 +135,17 @@ def test_the_revoke_route_counts_well_formed_tokens_per_address():
 		)
 		statuses.append(api.revoke().status_code)
 	assert set(statuses[:-1]) == {200} and statuses[-1] == 429
+
+
+def test_registration_through_the_route_is_limited_per_address():
+	enable_module()
+	frappe.set_user("Guest")
+	ip = f"198.51.100.{random.randint(1, 250)}"  # a fresh address: the limiter's counter outlives a rerun
+	body = json.dumps({"client_name": "Faa Wiring", "redirect_uris": [REDIRECT]})
+	for _ in range(config.REGISTER_PER_HOUR):
+		set_request("POST", config.REGISTER_PATH, data=body, ip=ip, content_type="application/json")
+		response = api.register()
+		assert response.status_code == 201 and json.loads(response.get_data())["client_id"].startswith("aac_")
+	set_request("POST", config.REGISTER_PATH, data=body, ip=ip, content_type="application/json")
+	with pytest.raises(frappe.RateLimitExceededError):
+		api.register()

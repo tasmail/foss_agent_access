@@ -16,6 +16,7 @@ AUTHORIZE_METHOD = f"{APP}.api.authorize"
 CONSENT_METHOD = f"{APP}.api.consent"
 TOKEN_METHOD = f"{APP}.api.token"
 REVOKE_METHOD = f"{APP}.api.revoke"
+REGISTER_METHOD = f"{APP}.api.register"
 DISCONNECT_METHOD = f"{APP}.api.disconnect"
 
 MCP_PATH = API_PREFIX + MCP_METHOD
@@ -25,6 +26,7 @@ AUTHORIZE_PATH = API_PREFIX + AUTHORIZE_METHOD
 CONSENT_PATH = API_PREFIX + CONSENT_METHOD
 TOKEN_PATH = API_PREFIX + TOKEN_METHOD
 REVOKE_PATH = API_PREFIX + REVOKE_METHOD
+REGISTER_PATH = API_PREFIX + REGISTER_METHOD
 DISCONNECT_PATH = API_PREFIX + DISCONNECT_METHOD
 
 # The two pages of a user (Frappe website pages in `www/`).
@@ -63,6 +65,9 @@ ROWS_PER_DAY = 5000
 GUEST_PER_MINUTE = 600
 GUEST_PER_IP_PER_MINUTE = 30
 DRAFTS_PER_HOUR = 30
+# Dynamic registration: per address an hour, and at most this many clients on a site (an administrator deletes old ones).
+REGISTER_PER_HOUR = 20
+MAX_CLIENTS = 10_000
 DRAFT_KEY_TTL = 600
 
 # Used refresh hashes remembered per grant for reuse detection (64 hex characters and a newline each). An older one is

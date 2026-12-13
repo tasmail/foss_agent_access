@@ -106,7 +106,7 @@ def test_unknown_malformed_or_missing_requests_and_decisions_are_plain_errors():
 
 def test_nothing_is_decided_while_off_or_after_the_client_is_gone():
 	consent, store, _ = start()
-	del store.admin_clients[CLIENT_ID]
+	del store.clients[CLIENT_ID]
 	reply = decide(store, consent.request_id)
 	assert reply.status == 400 and not store.codes
 	consent, store, _ = start()
@@ -116,7 +116,7 @@ def test_nothing_is_decided_while_off_or_after_the_client_is_gone():
 
 def test_a_redirect_uri_removed_from_the_client_in_the_meantime_is_refused():
 	consent, store, _ = start()
-	store.admin_clients[CLIENT_ID]["redirect_uris"] = ["https://other.example/cb"]
+	store.clients[CLIENT_ID]["redirect_uris"] = ["https://other.example/cb"]
 	assert decide(store, consent.request_id).status == 400 and not store.codes
 
 

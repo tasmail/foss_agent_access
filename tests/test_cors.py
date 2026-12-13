@@ -93,7 +93,7 @@ def install_store(monkeypatch, store):
 
 def test_the_hook_adds_headers_for_a_registered_origin_while_on(monkeypatch):
 	store = FakeStore()
-	store.add_admin_client("aac_a", "A", ["https://assistant.example/cb"])
+	store.add_client("aac_a", "A", ["https://assistant.example/cb"])
 	install_store(monkeypatch, store)
 	response = Response()
 	cors.add_headers(response, Request(config.TOKEN_PATH))
@@ -106,7 +106,7 @@ def test_the_hook_adds_headers_for_a_registered_origin_while_on(monkeypatch):
 
 def test_the_hook_adds_only_vary_for_other_origins_or_no_origin_or_while_off(monkeypatch):
 	store = FakeStore()
-	store.add_admin_client("aac_a", "A", ["https://assistant.example/cb"])
+	store.add_client("aac_a", "A", ["https://assistant.example/cb"])
 	install_store(monkeypatch, store)
 	for request in (Request(config.TOKEN_PATH, "https://evil.example"), Request(config.TOKEN_PATH, None)):
 		response = Response()
