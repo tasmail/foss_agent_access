@@ -12,7 +12,7 @@ from foss_agent_access.reply import forbidden, json_reply
 OFF = "Assistant access is switched off on this site (Agent Access Settings)"
 NO_HTTPS = (
 	"Assistant access needs the site's https address without a port, but Frappe gives {0}: set host_name in "
-	"site_config.json to https://<the site's domain>:443 (Frappe drops :443) or turn on restart_supervisor_on_update"
+	"site_config.json to https://<the site's domain>:443 (:443 is dropped) or turn on restart_supervisor_on_update"
 )
 
 
