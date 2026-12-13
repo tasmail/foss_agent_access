@@ -85,9 +85,9 @@ def test_initialize_negotiates_the_legacy_version_and_offers_tools_only():
 	)
 
 
-@pytest.mark.parametrize("version", ["2025-03-26", "2025-06-18", "2025-11-25"])
+@pytest.mark.parametrize("version", ["2025-06-18", "2025-11-25"])
 def test_each_revision_with_a_handshake_gets_its_own_version_and_the_tools(version):
-	headers = {} if version == "2025-03-26" else {"MCP-Protocol-Version": version}
+	headers = {"MCP-Protocol-Version": version}
 	result = post(rpc("initialize", {**INIT, "protocolVersion": version}), headers)[1]["result"]
 	assert result["protocolVersion"] == version
 	assert post(rpc("tools/list"), headers)[1]["result"]["tools"][0]["name"] == "search_doctypes"
@@ -227,7 +227,7 @@ def test_a_protocol_version_header_is_validated():
 	assert post(rpc("ping"), headers={"MCP-Protocol-Version": "2025-11-25"})[0].status == 200
 	reply, body = post(rpc("ping"), headers={"MCP-Protocol-Version": "2024-11-05"})
 	assert reply.status == 400 and body["error"]["code"] == mcp.UNSUPPORTED_VERSION
-	assert body["error"]["data"]["supported"] == ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"]
+	assert body["error"]["data"]["supported"] == ["2026-07-28", "2025-11-25", "2025-06-18"]
 	reply, body = post(rpc("ping", {"_meta": {mcp.META_VERSION: mcp.LATEST}}))
 	assert reply.status == 400 and body["error"]["code"] == mcp.HEADER_MISMATCH
 
@@ -292,30 +292,27 @@ def test_the_notification_of_the_2026_revision_is_accepted_after_its_header_chec
 	assert post(message, headers)[0].status == 202
 
 
-def call_draft():
-	request = mcp.McpRequest(
-		"POST",
-		Headers({"Accept": "application/json"}),
-		json.dumps(
-			rpc(
-				"tools/call",
-				{
-					"name": "create_draft",
-					"arguments": {"doctype": "Sales Order", "values": {"customer": "C"}},
-				},
-			)
-		).encode(),
-		"application/json",
+def call_draft(log=LOGS.append):
+	payload = rpc(
+		"tools/call",
+		{"name": "create_draft", "arguments": {"doctype": "Sales Order", "values": {"customer": "C"}}},
 	)
-	reply = mcp.serve(request, context())
+	request = mcp.McpRequest(
+		"POST", Headers({"Accept": "application/json"}), json.dumps(payload).encode(), "application/json"
+	)
+	reply = mcp.serve(request, mcp.McpContext(BASE, GRANT, BACKEND, FakeStore(), log, "203.0.113.9"))
 	return reply, json.loads(reply.body)
 
 
-def test_a_draft_is_created():
-	reply, body = call_draft()
-	assert reply.status == 200 and body["result"]["isError"] is False
-	assert json.loads(body["result"]["content"][0]["text"])["docstatus"] == 0
-	assert BACKEND.calls[-1][0] == "create_draft"
+def test_a_draft_is_created_and_a_failing_log_write_never_fails_the_call():
+	def broken(entry):
+		raise RuntimeError("no log table")
+
+	for log in (LOGS.append, broken):
+		reply, body = call_draft(log)
+		assert reply.status == 200 and body["result"]["isError"] is False
+		assert json.loads(body["result"]["content"][0]["text"])["docstatus"] == 0
+		assert BACKEND.calls[-1][0] == "create_draft"
 
 
 def fresh():

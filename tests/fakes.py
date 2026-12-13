@@ -12,7 +12,7 @@ class FakeStore:
 		self.clients = {}
 		self.pending, self.codes, self.grants = {}, {}, {}
 		self.counters, self.logs = {}, []
-		self.ttls = {}
+		self.ttls, self.deleted_unused = {}, []
 		self.disabled_users = set()
 		self.before_rotate = None  # a callable run between the read and the swap: a concurrent request
 
@@ -32,6 +32,12 @@ class FakeStore:
 
 	def count_clients(self):
 		return len(self.clients)
+
+	def delete_unused_clients(self, days):
+		"""Like the real store, without the age: deletes the clients that have no live grant."""
+		self.deleted_unused.append(days)
+		live = {grant["client_id"] for grant in self.grants.values() if not grant.get("revoked")}
+		self.clients = {cid: row for cid, row in self.clients.items() if cid in live}
 
 	def incr(self, key, amount, ttl):
 		self.ttls[key] = ttl

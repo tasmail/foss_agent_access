@@ -13,6 +13,7 @@ from tests.integration.conftest import connect
 from tests.integration.helpers import PUBLIC, email, enable_module
 
 REDIRECT = "https://assistant.example/callback"
+OLD_DOCTYPES = ("Agent Access Rule", "Agent Access Role", "Agent Access Redirect URI")
 RESOURCE = PUBLIC + "/api/method/foss_agent_access.mcp.handle"
 DOCTYPES = ("Agent Access Settings", "Agent Access Client", "Agent Access Grant", "Agent Access Code")
 
@@ -164,12 +165,79 @@ def test_switching_the_module_off_revokes_every_grant_and_drops_the_codes(client
 	enable_module()
 
 
-def test_the_document_types_were_imported_and_the_patch_is_safe_when_nothing_is_left_to_remove():
+def old_doctype(name, **extra):
+	if not frappe.db.exists("DocType", name):
+		frappe.get_doc(
+			{
+				"doctype": "DocType",
+				"name": name,
+				"module": "Desk",
+				"custom": 1,
+				"fields": [{"fieldname": "note", "fieldtype": "Data", "label": "Note"}],
+				"permissions": [{"role": "System Manager", "read": 1}],
+				**extra,
+			}
+		).insert()
+
+
+def test_the_patch_removes_the_old_schema_and_keeps_the_connections(client):
 	from foss_agent_access.patches import drop_removed_doctypes
 
+	old_doctype("Agent Access Rule")
+	old_doctype("Agent Access Role")
+	uri_field = {"fieldname": "uri", "fieldtype": "Small Text", "label": "URI"}
+	old_doctype("Agent Access Redirect URI", istable=1, fields=[uri_field], permissions=[])
+	for field, value in (("enabled", "1"), ("public_address", "https://old.example")):
+		frappe.db.sql(
+			"insert into `tabSingles` (doctype, field, value) values ('Agent Access Settings', %s, %s)",
+			(field, value),
+		)
+	# A client an administrator added: its redirect URIs in the old child table, its name unique.
+	frappe.db.sql("delete from `tabAgent Access Client` where name != %s", client)
+	frappe.get_doc(
+		{"doctype": "Agent Access Client", "name": "aac_faaold", "display_name": "Faa Old"}
+	).insert(ignore_permissions=True)
+	for idx, uri in enumerate((REDIRECT, "http://127.0.0.1/cb"), 1):
+		row = {"parent": "aac_faaold", "parenttype": "Agent Access Client", "parentfield": "redirect_uris"}
+		frappe.get_doc({"doctype": "Agent Access Redirect URI", "uri": uri, "idx": idx, **row}).db_insert()
+	if not frappe.db.sql("show index from `tabAgent Access Client` where Key_name = 'display_name'"):
+		frappe.db.sql_ddl("alter table `tabAgent Access Client` add unique index display_name (display_name)")
+	data = json.loads(oauth.token(token_form(client, *make_code(client)), FrappeStore()).body)
+	frappe.db.commit()
 	drop_removed_doctypes.execute()
-	drop_removed_doctypes.execute()
-	assert not frappe.db.exists("DocType", "Agent Access Rule")
+	drop_removed_doctypes.execute()  # a second run finds nothing to do
+	frappe.db.commit()
+	assert not [name for name in OLD_DOCTYPES if frappe.db.exists("DocType", name)]
+	assert not frappe.db.sql(
+		"select field from `tabSingles` where doctype='Agent Access Settings' and field in ('enabled', 'public_address')"
+	)
+	assert oauth.authenticate(data["access_token"], FrappeStore(), PUBLIC)
+	old = clients.find_client("aac_faaold", FrappeStore())
+	assert old.redirect_uris == (REDIRECT, "http://127.0.0.1/cb")
+	body = json.dumps({"client_name": "Faa Old", "redirect_uris": [REDIRECT]}).encode()
+	assert [clients.register(body, FrappeStore()).status for _ in range(2)] == [201, 201]
+	frappe.db.sql("delete from `tabAgent Access Client` where name != %s", client)
+	frappe.db.commit()
+
+
+def test_old_clients_without_a_live_connection_are_deleted_to_make_room(client):
+	store = FrappeStore()
+	oauth.token(token_form(client, *make_code(client)), store)  # the fixture's client has a live grant
+	store.add_client("aac_faanew", "Faa New", [REDIRECT])
+	store.add_client("aac_faaunused", "Faa Unused", [REDIRECT])
+	old = frappe.utils.add_days(frappe.utils.now_datetime(), -31)
+	frappe.db.sql("update `tabAgent Access Client` set creation = %s where name != 'aac_faanew'", old)
+	store.delete_unused_clients(30)
+	frappe.db.commit()
+	assert frappe.db.exists("Agent Access Client", client) and frappe.db.exists(
+		"Agent Access Client", "aac_faanew"
+	)
+	assert not frappe.db.exists("Agent Access Client", "aac_faaunused")
+	frappe.delete_doc("Agent Access Client", "aac_faanew", force=True)
+	frappe.db.commit()
+
+
+def test_the_document_types_were_imported():
 	for name in DOCTYPES:
 		assert frappe.db.exists("DocType", name), name
 	assert frappe.db.has_column("Agent Access Grant", "refresh_token_hash")

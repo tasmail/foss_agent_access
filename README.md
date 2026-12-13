@@ -6,18 +6,22 @@ OAuth 2.1 authorization, so that every user can connect their own AI assistant t
 ## What it does
 
 - **Works once installed.** The site's address (`frappe.utils.get_url()`) is the issuer and the base of the MCP URL
-  `/api/method/foss_agent_access.mcp.handle`; it must be https, otherwise every route answers 403 with a hint.
+  `/api/method/foss_agent_access.mcp.handle`. Set `host_name` in `site_config.json` to `https://<the site's domain>`:
+  without it Frappe takes the request's host and, on a bench not restarted by supervisor or systemd, adds the web
+  server's port. An address that is not https or carries a port makes every route answer 403 with that hint.
   `Agent Access Settings` has one field, `disabled`: setting it switches everything off and revokes all connections.
   Removing the app revokes them too.
 - **Who may connect:** any enabled System User except Administrator. Website users and guests never.
 - **Connecting:** the assistant registers itself (RFC 7591, public clients with PKCE S256 only; https or loopback redirect
-  addresses, a loopback port may change) and sends the user to a consent page. The page shows the assistant's name as
-  unverified and the address it returns to. One scope, `agent`.
+  addresses in ASCII, a loopback port may change) and sends the user to a consent page. The page shows the assistant's
+  name as unverified and the host it returns to. Only the user's decision sends the browser back to the assistant; every
+  error before it is a plain error page. One scope, `agent`. When 10,000 clients are registered, those older than 30 days
+  without a live connection are deleted to make room.
 - **Reading:** `search_doctypes`, `get_doctype_schema`, `list_documents`, `get_document`, `count_documents`, as the user,
   through Frappe's own permissions. Never open, whatever the user's rights: the fixed denylist in `policy.py` (users, roles,
   permissions, scripts, files, communications, the OAuth and own tables, the Core, Integrations, Email and Custom modules,
-  settings and child tables), Password fields and fields whose name contains `secret`, `token`, `api_key`, `password` or
-  `private_key`. Results are capped (50 rows, 10 filters, 256 KB) and marked as untrusted data.
+  settings and child tables), Password fields and fields whose name looks like a secret (`secret`, `token`, `password`,
+  `api_key`, `access_key`, `consumer_key`, `encryption_key`, `private_key` and their forms without `_`). Results are capped (50 rows, 10 filters, 256 KB) and marked as untrusted data.
 - **Writing:** only `create_draft`: a draft (docstatus 0) of a submittable type the user may create, only writable fields,
   every link readable by the user, refused when a notification, webhook, assignment rule, server script, workflow, energy
   point rule or milestone tracker would act on insert, never ToDo, Communication or Comment. The draft gets an Info comment
@@ -25,11 +29,13 @@ OAuth 2.1 authorization, so that every user can connect their own AI assistant t
   deletes a document.
 - **The user's page** `/assistant-connections` lists the connected assistants with Disconnect (also in the portal menu).
 - **Log:** every tool call writes a row to `Agent Access Log` (user, assistant, tool, type, record, row count, filter
-  field names, outcome, duration, address), never the arguments, filter values or the result. Log Settings deletes rows after 90 days.
+  field names, outcome, duration, address), never the arguments, filter values or the result. A failing write never
+  fails the call. Log Settings deletes rows after 90 days.
 - **Limits:** 60 tool calls a minute per user and assistant; Frappe's rate limiter on the guest routes (30 a minute per
-  address for authorize, token and revoke, 20 registrations an hour per address); at most 10,000 registered clients.
-- **Protocol:** MCP over Streamable HTTP with JSON responses, revisions 2025-03-26, 2025-06-18, 2025-11-25 and 2026-07-28;
-  no sessions, no SSE, no batches. The `Origin` header must be absent or the site itself.
+  address for authorize, token and revoke, 20 registrations an hour per address; over it Frappe answers 429 with its own
+  JSON error and no `Retry-After`).
+- **Protocol:** MCP over Streamable HTTP with JSON responses, revisions 2025-06-18, 2025-11-25 and 2026-07-28 (not
+  2025-03-26, which needs JSON-RPC batches); no sessions, no SSE, no batches. The `Origin` header must be absent or the site itself.
 
 ## Security decisions
 

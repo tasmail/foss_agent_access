@@ -1,7 +1,6 @@
 """The MCP endpoint's protocol: Streamable HTTP with JSON responses, JSON-RPC 2.0, tools only.
 
-The tools-only surface is the same in every revision served: 2025-03-26, 2025-06-18 and 2025-11-25 (an `initialize`
-handshake) and 2026-07-28 (no handshake, `server/discover`, request metadata headers and `_meta`). There is no session, no GET stream, no
+The tools-only surface is the same in every revision served: 2025-06-18 and 2025-11-25 (an `initialize` handshake) and 2026-07-28 (no handshake, `server/discover`, request metadata headers and `_meta`). There is no session, no GET stream, no
 SSE and no batch. Authentication has already happened (`auth.py`); this module checks the origin and the request, and runs
 the tool as the grant's user through the backend. Whatever goes wrong becomes a JSON-RPC error or a failed tool
 result, never an unhandled exception.
@@ -20,7 +19,7 @@ LATEST = "2026-07-28"
 LEGACY = (
 	"2025-11-25"  # the newest revision with a handshake; a request without a version header is treated as one
 )
-HANDSHAKE_VERSIONS = (LEGACY, "2025-06-18", "2025-03-26")
+HANDSHAKE_VERSIONS = (LEGACY, "2025-06-18")
 SUPPORTED = (LATEST, *HANDSHAKE_VERSIONS)
 META_VERSION = "io.modelcontextprotocol/protocolVersion"
 META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
@@ -245,7 +244,11 @@ def _call_tool(context, name, arguments):
 
 
 def _log(context, name, summary, outcome, started):
-	context.log(audit.entry(context.grant, name, summary, outcome, started, time.monotonic(), context.ip))
+	"""Write the log row; a failing write never fails the call (a draft is already made and stays)."""
+	try:
+		context.log(audit.entry(context.grant, name, summary, outcome, started, time.monotonic(), context.ip))
+	except Exception:  # noqa: BLE001, S110 - the call's answer matters more than its log row
+		pass
 
 
 def _dispatch(method, params, version, context):

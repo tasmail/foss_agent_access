@@ -8,6 +8,7 @@ what the assistant says it is: the consent page marks it as unverified and shows
 import json
 import re
 import secrets
+import unicodedata
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -21,6 +22,8 @@ MAX_CLIENT_ID = 512
 MAX_URI = 2048
 MAX_NAME = 140
 MAX_REDIRECT_URIS = 10
+# When the site is full, clients older than this without a live connection are deleted to make room.
+UNUSED_CLIENT_DAYS = 30
 _FORBIDDEN_CHARS = re.compile(r"[\x00-\x20\x7f\\]")
 
 
@@ -54,6 +57,8 @@ def check_redirect_uri(uri):
 	parts = _parts(uri)
 	if parts is None:
 		return f"not a valid absolute http(s) URI: {str(uri)[:80]!r}"
+	if not uri.isascii():
+		return "a redirect URI must be ASCII (a host in its xn-- form, a path percent-encoded)"
 	if parts.fragment or "#" in uri:
 		return "a redirect URI must not have a fragment"
 	if "*" in parts.netloc:
@@ -134,10 +139,12 @@ def register(body, store):
 	if not _only(data.get("response_types", ["code"]), ("code",)):
 		return _invalid("invalid_client_metadata", "response_types may only be code")
 	name = data.get("client_name", "")
-	if not isinstance(name, str) or len(name.strip()) > MAX_NAME:
-		return _invalid(
-			"invalid_client_metadata", f"client_name must be a text of at most {MAX_NAME} characters"
-		)
+	if not isinstance(name, str):
+		return _invalid("invalid_client_metadata", "client_name must be a text")
+	# Control and format characters (bidi overrides, zero-width) could disguise the name on the consent page.
+	name = "".join(c for c in name if unicodedata.category(c) not in ("Cc", "Cf")).strip()[:MAX_NAME]
+	if store.count_clients() >= config.MAX_CLIENTS:
+		store.delete_unused_clients(UNUSED_CLIENT_DAYS)
 	if store.count_clients() >= config.MAX_CLIENTS:
 		return json_reply(
 			{
@@ -147,7 +154,7 @@ def register(body, store):
 			503,
 			no_store=True,
 		)
-	client_id, name = new_client_id(), name.strip() or urlsplit(uris[0]).hostname
+	client_id, name = new_client_id(), name or urlsplit(uris[0]).hostname
 	store.add_client(client_id, name, uris)
 	return json_reply(
 		{

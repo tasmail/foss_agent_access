@@ -45,9 +45,8 @@ def test_the_issuer_is_the_origin_the_metadata_url_is_built_from():
 	[
 		("https://erp.example.com", "https://erp.example.com"),
 		("  https://ERP.Example.com/ ", "https://erp.example.com"),
-		("https://erp.example.com:8443", "https://erp.example.com:8443"),
 		("https://erp.example.com:443", "https://erp.example.com"),
-		("https://[::1]:8443", "https://[::1]:8443"),
+		("https://[::1]", "https://[::1]"),
 	],
 )
 def test_the_site_address_is_normalised(value, expected):
@@ -63,6 +62,7 @@ def test_the_site_address_is_normalised(value, expected):
 		"erp.example.com",
 		"https://user@erp.example.com",
 		"https://erp.example.com:99999",
+		"https://erp.example.com:8000",
 		"https://[::1",
 		"https:///x",
 	],
@@ -77,7 +77,7 @@ def test_the_module_is_inert_when_disabled_or_not_on_https_and_says_why():
 	assert metadata.active_address(Settings(False, "http://erp.example.com")) is None
 	assert "switched off" in json.loads(metadata.off_reply(Settings(True, BASE)).body)["error_description"]
 	hint = json.loads(metadata.off_reply(Settings(False, "http://erp.example.com")).body)["error_description"]
-	assert "https" in hint and "http://erp.example.com" in hint
+	assert "host_name" in hint and "http://erp.example.com" in hint
 
 
 @pytest.mark.parametrize("kind", ["resource", "server"])
