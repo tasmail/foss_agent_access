@@ -168,22 +168,24 @@ def test_a_pending_request_can_be_taken_only_once_even_when_two_read_it(fake):
 	assert store.pop_pending("r2") is None
 
 
-def test_the_admin_client_row_carries_its_stored_id_and_its_redirect_rows_in_order(fake):
+def test_a_client_is_stored_with_one_redirect_uri_per_line_and_read_back_with_its_stored_id(fake):
 	frappe, store = fake
-	assert store.get_admin_client("aac_x") is None
+	assert store.get_client("aac_x") is None
+	store.add_client("aac_X", "Bot", ["https://a.example/cb", "http://127.0.0.1/cb"])
+	assert frappe.inserted[-1] == {
+		"doctype": "Agent Access Client",
+		"name": "aac_X",
+		"display_name": "Bot",
+		"redirect_uris": "https://a.example/cb\nhttp://127.0.0.1/cb",
+	}
 	frappe.db.values[("Agent Access Client", "aac_x")] = Row(
-		name="aac_X", display_name="Bot", loopback=1, owner="boss@example.com"
+		name="aac_X", display_name="Bot", redirect_uris=frappe.inserted[-1]["redirect_uris"]
 	)
-	frappe.db.lists = ["https://a.example/cb", "https://b.example/cb"]
-	row = store.get_admin_client("aac_x")
-	assert row == {
+	assert store.get_client("aac_x") == {
 		"client_id": "aac_X",
 		"name": "Bot",
-		"loopback": True,
-		"redirect_uris": frappe.db.lists,
-		"added_by": "boss@example.com",
+		"redirect_uris": ["https://a.example/cb", "http://127.0.0.1/cb"],
 	}
-	assert "order by idx" in last_sql(frappe)[0] or "order by idx" in frappe.db.statements[-1][0]
 
 
 def test_codes_are_read_with_the_lock_when_asked_and_old_ones_are_cleaned_when_a_new_one_is_stored(fake):
@@ -262,8 +264,8 @@ def test_the_grant_of_a_code_and_the_redirect_uris_of_all_clients(fake):
 		("Agent Access Code", "c1", "grant_name", "g1"),
 		{"update_modified": False},
 	)
-	frappe.db.lists = ["https://a.example/cb"]
-	assert store.admin_redirect_uris() == ["https://a.example/cb"]
+	frappe.db.lists = ["https://a.example/cb\nhttps://b.example/cb", None]
+	assert store.client_redirect_uris() == ["https://a.example/cb", "https://b.example/cb", ""]
 
 
 def test_a_pending_request_can_be_looked_at_without_being_taken(fake):
@@ -313,9 +315,3 @@ def test_a_grant_read_from_the_database_carries_its_name(fake):
 		revoked=0, access_expires="1", refresh_expires="2", last_used="3"
 	)
 	assert store.get_grant("g9")["name"] == "g9"
-
-
-def test_the_full_name_comes_from_frappe(fake):
-	frappe, store = fake
-	frappe.utils = types.SimpleNamespace(get_fullname=lambda user: "Name of " + user)
-	assert store.full_name("a@example.com") == "Name of a@example.com"

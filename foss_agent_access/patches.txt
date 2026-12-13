@@ -1,4 +1,4 @@
 [pre_model_sync]
 
 [post_model_sync]
-foss_agent_access.patches.drop_removed_doctypes
+foss_agent_access.patches.drop_removed_doctypes #redirect-uri

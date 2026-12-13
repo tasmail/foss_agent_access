@@ -204,7 +204,7 @@ def test_a_repeated_or_oversized_parameter_is_a_plain_error():
 
 def test_error_redirects_keep_the_state_and_an_existing_query():
 	store = make_store()
-	store.add_admin_client("aac_q", "Q", ["https://q.example/cb?tenant=1"])
+	store.add_client("aac_q", "Q", ["https://q.example/cb?tenant=1"])
 	params = q_all(
 		authorize_params(
 			CHALLENGE,

@@ -8,7 +8,6 @@ FIELD_TYPES = {"Check", "Data", "Float", "Int", "Link", "Small Text", "Table"}
 NAMES = {
 	"agent_access_settings": "Agent Access Settings",
 	"agent_access_client": "Agent Access Client",
-	"agent_access_redirect_uri": "Agent Access Redirect URI",
 	"agent_access_grant": "Agent Access Grant",
 	"agent_access_code": "Agent Access Code",
 	"agent_access_log": "Agent Access Log",
@@ -63,21 +62,20 @@ def test_the_settings_are_a_single_with_an_emergency_switch_off_by_default():
 	assert fields["disabled"]["fieldtype"] == "Check" and fields["disabled"]["default"] == "0"
 
 
-def test_the_client_has_one_row_per_redirect_uri_and_a_loopback_flag():
+def test_a_client_is_registered_by_the_assistant_and_an_administrator_may_only_read_or_delete_it():
 	doc = load("agent_access_client")
-	fields = {f["fieldname"]: f for f in doc["fields"]}
-	assert fields["redirect_uris"]["fieldtype"] == "Table"
-	assert fields["redirect_uris"]["options"] == "Agent Access Redirect URI"
-	assert fields["loopback"]["default"] == "0"
-	assert load("agent_access_redirect_uri")["istable"] == 1
+	assert doc["autoname"] == "Prompt" and doc["permissions"] == [
+		{"role": "System Manager", "read": 1, "delete": 1}
+	]
+	assert [(f["fieldname"], f["fieldtype"], f["read_only"]) for f in doc["fields"]] == [
+		("display_name", "Data", 1),
+		("redirect_uris", "Small Text", 1),
+	]
 
 
-def test_the_settings_cannot_be_created_or_deleted_by_hand_and_the_client_name_is_unique():
+def test_the_settings_cannot_be_created_or_deleted_by_hand():
 	for permission in load("agent_access_settings")["permissions"]:
 		assert not (set(permission) & {"create", "delete", "share", "import", "export"})
-	fields = {f["fieldname"]: f for f in load("agent_access_client")["fields"]}
-	assert fields["display_name"]["unique"] == 1 and fields["display_name"]["reqd"] == 1
-	assert fields["redirect_uris"]["reqd"] == 1
 
 
 def test_the_log_has_no_field_for_arguments_or_results_and_cannot_be_edited():

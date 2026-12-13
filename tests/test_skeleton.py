@@ -44,11 +44,6 @@ def test_hooks_name_the_app_and_activate_only_the_expected_hooks():
 	assert {name for name in vars(hooks) if not name.startswith("_")} == METADATA_HOOKS | ACTIVE_HOOKS
 
 
-def test_no_assistant_is_known_yet():
-	known = importlib.import_module("foss_agent_access.known_assistants")
-	assert known.KNOWN_ASSISTANTS == []
-
-
 def test_the_module_in_modules_txt_has_its_folder():
 	modules = (PACKAGE / "modules.txt").read_text().splitlines()
 	assert modules == ["Agent Access"]
@@ -57,6 +52,7 @@ def test_the_module_in_modules_txt_has_its_folder():
 		"[pre_model_sync]",
 		"[post_model_sync]",
 		"foss_agent_access.patches.drop_removed_doctypes",
+		"#redirect-uri",
 	]
 	assert (PACKAGE / "patches" / "drop_removed_doctypes.py").is_file()
 

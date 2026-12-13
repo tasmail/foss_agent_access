@@ -25,7 +25,8 @@ def test_authorization_server_metadata_advertises_only_what_is_implemented():
 	assert doc["grant_types_supported"] == ["authorization_code", "refresh_token"]
 	assert doc["code_challenge_methods_supported"] == ["S256"]
 	assert doc["token_endpoint_auth_methods_supported"] == ["none"]
-	assert doc["client_id_metadata_document_supported"] is True
+	assert "client_id_metadata_document_supported" not in doc
+	assert doc["registration_endpoint"] == BASE + "/api/method/foss_agent_access.api.register"
 	assert doc["authorization_response_iss_parameter_supported"] is True
 	assert doc["scopes_supported"] == ["agent"]
 	assert doc["revocation_endpoint_auth_methods_supported"] == ["none"]
@@ -33,9 +34,9 @@ def test_authorization_server_metadata_advertises_only_what_is_implemented():
 		assert doc[url].startswith(BASE + "/api/method/foss_agent_access.api.")
 
 
-def test_there_is_no_registration_introspection_or_userinfo_endpoint():
+def test_there_is_no_introspection_or_userinfo_endpoint():
 	doc = metadata.authorization_server_metadata(BASE)
-	for key in ("registration_endpoint", "introspection_endpoint", "userinfo_endpoint", "jwks_uri"):
+	for key in ("introspection_endpoint", "userinfo_endpoint", "jwks_uri"):
 		assert key not in doc
 	assert "introspect" not in json.dumps(doc) and "openid" not in json.dumps(doc)
 

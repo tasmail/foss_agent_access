@@ -7,9 +7,10 @@ functions are guest-callable on purpose: the assistant has no session. Each answ
 from urllib.parse import quote
 
 import frappe
+from frappe.rate_limiter import rate_limit
 from werkzeug.wrappers import Response
 
-from foss_agent_access import config, metadata, oauth
+from foss_agent_access import clients, config, metadata, oauth
 from foss_agent_access.reply import forbidden, redirect
 from foss_agent_access.store import FrappeStore
 
@@ -74,6 +75,13 @@ def revoke():
 	return to_response(
 		oauth.revoke(frappe.request.form.to_dict(flat=False), FrappeStore(), ip=frappe.local.request_ip)
 	)
+
+
+@frappe.whitelist(allow_guest=True, xss_safe=True, methods=["POST"])
+@rate_limit(limit=config.REGISTER_PER_HOUR, seconds=60 * 60)
+def register():
+	"""RFC 7591 dynamic client registration of a public client; the metadata is the JSON body."""
+	return to_response(clients.register(frappe.request.get_data(), FrappeStore()))
 
 
 @frappe.whitelist(methods=["POST"])

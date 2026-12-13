@@ -17,7 +17,7 @@ NOW = 1_800_000_000.0
 
 def make_store():
 	store = FakeStore()
-	store.add_admin_client(CLIENT_ID, "Test Assistant", [REDIRECT, "http://127.0.0.1/cb"], loopback=True)
+	store.add_client(CLIENT_ID, "Test Assistant", [REDIRECT, "http://127.0.0.1/cb"])
 	return store
 
 

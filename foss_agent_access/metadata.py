@@ -56,11 +56,11 @@ def authorization_server_metadata(base):
 		"token_endpoint": base + config.TOKEN_PATH,
 		"revocation_endpoint": base + config.REVOKE_PATH,
 		"revocation_endpoint_auth_methods_supported": ["none"],
+		"registration_endpoint": base + config.REGISTER_PATH,
 		"response_types_supported": ["code"],
 		"grant_types_supported": ["authorization_code", "refresh_token"],
 		"code_challenge_methods_supported": ["S256"],
 		"token_endpoint_auth_methods_supported": ["none"],
-		"client_id_metadata_document_supported": True,
 		"authorization_response_iss_parameter_supported": True,
 		"scopes_supported": [config.SCOPE],
 	}

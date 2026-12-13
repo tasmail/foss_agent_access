@@ -23,15 +23,6 @@ def permission_lines(translate):
 	]
 
 
-def client_origin(client, store, translate):
-	"""Who vouches for the assistant: the app's own list or the administrator who added it, by name."""
-	if client.pinned:
-		return translate("known assistant")
-	if client.added_by:
-		return translate("added by {0}").format(store.full_name(client.added_by))
-	return translate("added by an administrator")
-
-
 def consent_data(request_id, user, store, translate):
 	"""What the consent page shows for a pending request of this user, or an `error` text."""
 	pending = (
@@ -57,7 +48,7 @@ def consent_data(request_id, user, store, translate):
 			"permissions": translate("It will be able to"),
 		},
 		"assistant": client.name,
-		"origin": client_origin(client, store, translate),
+		"unverified": translate("the name is given by the assistant itself and is not verified"),
 		"user": user,
 		"returns_to": redirect.netloc,
 		"local_warning": (

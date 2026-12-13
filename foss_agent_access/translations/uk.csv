@@ -1,8 +1,6 @@
 read the data you may see,"переглядати дані, до яких ви маєте доступ"
 "prepare drafts of documents (it never posts, cancels or deletes)","готувати чернетки документів (ШІ-помічник ніколи не проводить, не скасовує і не видаляє документи)"
-known assistant,відомий ШІ-помічник
-added by {0},додано користувачем {0}
-added by an administrator,додано адміністратором
+the name is given by the assistant itself and is not verified,"назву вказав сам ШІ-помічник, її не перевірено"
 This request has expired or is not yours. Start again in your assistant.,Запит застарів або належить не вам. Почніть заново у вашому ШІ-помічнику.
 Connect an AI assistant,Підключення ШІ-помічника
 Assistant,ШІ-помічник

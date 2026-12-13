@@ -1,25 +1,20 @@
 """The OAuth store on a real database: the flow end to end, the race guards, the switch-off and the DocType import."""
 
+import json
 import threading
 from urllib.parse import parse_qs, urlsplit
 
 import frappe
 import pytest
 
-from foss_agent_access import oauth, tokens
+from foss_agent_access import clients, oauth, tokens
 from foss_agent_access.store import FrappeStore
 from tests.integration.conftest import connect
 from tests.integration.helpers import PUBLIC, email, enable_module
 
 REDIRECT = "https://assistant.example/callback"
 RESOURCE = PUBLIC + "/api/method/foss_agent_access.mcp.handle"
-DOCTYPES = (
-	"Agent Access Settings",
-	"Agent Access Client",
-	"Agent Access Redirect URI",
-	"Agent Access Grant",
-	"Agent Access Code",
-)
+DOCTYPES = ("Agent Access Settings", "Agent Access Client", "Agent Access Grant", "Agent Access Code")
 
 
 def q(**params):
@@ -28,19 +23,15 @@ def q(**params):
 
 @pytest.fixture
 def client():
-	"""A client an administrator added, committed so that other connections see it; removed afterwards."""
+	"""A client registered as an assistant registers itself, committed so that other connections see it; removed
+	afterwards (which ends its grants)."""
 	enable_module()
-	doc = frappe.get_doc(
-		{
-			"doctype": "Agent Access Client",
-			"display_name": f"Faa Test {tokens.new_id()[:6]}",
-			"redirect_uris": [{"uri": REDIRECT}],
-		}
-	).insert()
+	body = json.dumps({"client_name": "Faa Test", "redirect_uris": [REDIRECT]}).encode()
+	client_id = json.loads(clients.register(body, FrappeStore()).body)["client_id"]
 	frappe.db.commit()
-	yield doc.name
+	yield client_id
 	frappe.set_user("Administrator")
-	frappe.delete_doc("Agent Access Client", doc.name, force=True)
+	frappe.delete_doc("Agent Access Client", client_id, force=True)
 	frappe.db.sql("delete from `tabAgent Access Grant`")
 	frappe.db.sql("delete from `tabAgent Access Code`")
 	frappe.db.commit()
@@ -112,7 +103,7 @@ def test_the_flow_end_to_end_on_the_real_store(client):
 	store = FrappeStore()
 	code, verifier = make_code(client)
 	reply = oauth.token(token_form(client, code, verifier), store)
-	data = __import__("json").loads(reply.body)
+	data = json.loads(reply.body)
 	assert reply.status == 200 and data["token_type"] == "Bearer"
 	frappe.db.commit()
 	grant = oauth.authenticate(data["access_token"], store, PUBLIC)
@@ -129,7 +120,7 @@ def test_the_flow_end_to_end_on_the_real_store(client):
 def test_a_refresh_rotates_and_the_old_token_revokes_the_grant(client):
 	store = FrappeStore()
 	code, verifier = make_code(client)
-	first = __import__("json").loads(oauth.token(token_form(client, code, verifier), store).body)
+	first = json.loads(oauth.token(token_form(client, code, verifier), store).body)
 	frappe.db.commit()
 	form = q(grant_type="refresh_token", refresh_token=first["refresh_token"], client_id=client)
 	second = oauth.token(form, store)
@@ -149,7 +140,7 @@ def test_two_concurrent_redemptions_of_one_code_give_one_success_and_revoke_the_
 
 def test_two_concurrent_refreshes_with_one_token_give_one_success_and_revoke_the_grant(client):
 	code, verifier = make_code(client)
-	first = __import__("json").loads(oauth.token(token_form(client, code, verifier), FrappeStore()).body)
+	first = json.loads(oauth.token(token_form(client, code, verifier), FrappeStore()).body)
 	frappe.db.commit()
 	form = q(grant_type="refresh_token", refresh_token=first["refresh_token"], client_id=client)
 	results = race(lambda: oauth.token(form, FrappeStore()).status)
@@ -160,7 +151,7 @@ def test_two_concurrent_refreshes_with_one_token_give_one_success_and_revoke_the
 def test_switching_the_module_off_revokes_every_grant_and_drops_the_codes(client):
 	store = FrappeStore()
 	code, verifier = make_code(client)
-	data = __import__("json").loads(oauth.token(token_form(client, code, verifier), store).body)
+	data = json.loads(oauth.token(token_form(client, code, verifier), store).body)
 	make_code(client)  # a pending code
 	frappe.db.commit()
 	settings = frappe.get_doc("Agent Access Settings")
@@ -184,10 +175,9 @@ def test_the_document_types_were_imported_and_the_patch_is_safe_when_nothing_is_
 	assert frappe.db.has_column("Agent Access Grant", "refresh_token_hash")
 	assert frappe.db.has_column("Agent Access Code", "grant_name")
 	assert frappe.get_meta("Agent Access Settings").issingle
-	assert {df.fieldname for df in frappe.get_meta("Agent Access Client").fields} >= {
+	assert {df.fieldname for df in frappe.get_meta("Agent Access Client").fields} == {
 		"display_name",
 		"redirect_uris",
-		"loopback",
 	}
 
 
@@ -209,3 +199,13 @@ def test_a_rowcount_after_an_update_counts_the_changed_rows(client):
 	ident = tokens.parse(code, tokens.CODE)
 	assert store.claim_code(ident) is True and store.claim_code(ident) is False
 	assert store.claim_code("0" * 32) is False
+
+
+def test_deleting_a_client_ends_its_connections(client):
+	store = FrappeStore()
+	code, verifier = make_code(client)
+	data = json.loads(oauth.token(token_form(client, code, verifier), store).body)
+	frappe.db.commit()
+	frappe.delete_doc("Agent Access Client", client, force=True)
+	assert [r["revoked"] for r in grant_rows()] == [1]
+	assert oauth.authenticate(data["access_token"], store, PUBLIC) is None

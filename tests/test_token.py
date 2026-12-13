@@ -1,11 +1,10 @@
 import pytest
 
-from foss_agent_access import clients, config, oauth, tokens
+from foss_agent_access import config, oauth, tokens
 from tests.flow import (
 	BASE,
 	CLIENT_ID,
 	NOW,
-	REDIRECT,
 	RESOURCE,
 	USER,
 	body,
@@ -115,7 +114,7 @@ def test_a_second_use_that_lost_the_race_finds_the_grant_and_revokes_it():
 )
 def test_any_failed_redemption_burns_the_code(overrides):
 	store = make_store()
-	store.add_admin_client("aac_other", "Other", ["https://assistant.example/callback"])
+	store.add_client("aac_other", "Other", ["https://assistant.example/callback"])
 	code, verifier, _ = get_code(store)
 	reply = redeem(store, code, verifier, **overrides)
 	assert reply.status == 400
@@ -283,7 +282,7 @@ def test_unknown_or_foreign_refresh_tokens_are_invalid_grant_not_errors():
 
 def test_a_refresh_token_belongs_to_its_client():
 	store = make_store()
-	store.add_admin_client("aac_other", "Other", ["https://assistant.example/callback"])
+	store.add_client("aac_other", "Other", ["https://assistant.example/callback"])
 	first = connect(store)
 	assert_error(
 		oauth.token(refresh_form(first["refresh_token"], client_id="aac_other"), store, NOW), "invalid_grant"
@@ -338,7 +337,7 @@ def test_the_resource_of_a_refresh_must_match_the_grant():
 def test_a_client_removed_from_the_site_cannot_refresh_or_authenticate():
 	store = make_store()
 	first = connect(store)
-	del store.admin_clients[CLIENT_ID]
+	del store.clients[CLIENT_ID]
 	assert_error(oauth.token(refresh_form(first["refresh_token"]), store, NOW), "invalid_request")
 	assert oauth.authenticate(first["access_token"], store, BASE, NOW) is None
 
@@ -349,22 +348,6 @@ def test_the_client_lookup_uses_the_stored_id_for_the_grant():
 	data = body(redeem(store, code, verifier, client_id=CLIENT_ID.upper().replace("AAC_", "aac_")))
 	assert store.grants[tokens.parse(data["access_token"], tokens.ACCESS)]["client_id"] == CLIENT_ID
 	assert oauth.token(refresh_form(data["refresh_token"]), store, NOW).status == 200
-
-
-def test_a_pinned_entry_dropped_from_the_code_stops_working_at_once(monkeypatch):
-	entry = {
-		"name": "Known One",
-		"client_id": "https://known.example/c.json",
-		"redirect_uris": [REDIRECT],
-		"loopback": False,
-	}
-	monkeypatch.setattr(clients.known_assistants, "KNOWN_ASSISTANTS", [entry])
-	store = make_store()
-	code, verifier, _ = get_code(store, client_id=entry["client_id"])
-	data = body(oauth.token(token_form(code, verifier, client_id=entry["client_id"]), store, NOW))
-	assert oauth.authenticate(data["access_token"], store, BASE, NOW)
-	monkeypatch.setattr(clients.known_assistants, "KNOWN_ASSISTANTS", [])
-	assert oauth.authenticate(data["access_token"], store, BASE, NOW) is None
 
 
 # --- revoke -----------------------------------------------------------------------------------------------------

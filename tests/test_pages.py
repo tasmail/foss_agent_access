@@ -2,7 +2,7 @@ import csv
 import re
 from pathlib import Path
 
-from foss_agent_access import clients, config, oauth, pages
+from foss_agent_access import config, oauth, pages
 from tests.flow import (
 	BASE,
 	CLIENT_ID,
@@ -49,7 +49,7 @@ def test_the_consent_page_shows_the_facts_of_a_pending_request():
 		and data["user"] == USER
 		and data["returns_to"] == "assistant.example"
 	)
-	assert data["origin"] == "added by admin@example.com" and data["local_warning"] == ""
+	assert "not verified" in data["unverified"] and data["local_warning"] == ""
 	assert data["permissions"] == [
 		"read the data you may see",
 		"prepare drafts of documents (it never posts, cancels or deletes)",
@@ -66,30 +66,13 @@ def test_the_consent_page_is_translated():
 		data["title"] == "UK:Connect an AI assistant"
 		and data["permissions"][0] == "UK:read the data you may see"
 	)
-	assert data["origin"] == "UK:added by admin@example.com"
+	assert data["unverified"].startswith("UK:")
 
 
-def test_a_known_assistant_and_a_local_callback_are_labelled(monkeypatch):
-	entry = {
-		"name": "Known One",
-		"client_id": "https://known.example/c.json",
-		"redirect_uris": ["http://127.0.0.1/cb"],
-		"loopback": True,
-	}
-	monkeypatch.setattr(clients.known_assistants, "KNOWN_ASSISTANTS", [entry])
-	consent, store = start(client_id=entry["client_id"], redirect_uri="http://127.0.0.1:5000/cb")
+def test_a_local_callback_is_labelled():
+	consent, store = start(redirect_uri="http://127.0.0.1:5000/cb")
 	data = pages.consent_data(consent.request_id, USER, store, identity)
-	assert (
-		data["origin"] == "known assistant"
-		and data["assistant"] == "Known One"
-		and "your own computer" in data["local_warning"]
-	)
-	assert data["returns_to"] == "127.0.0.1:5000"
-	store.add_admin_client("aac_noadder", "No Adder", ["https://x.example/cb"], added_by="")
-	consent, store = start(store, client_id="aac_noadder", redirect_uri="https://x.example/cb")
-	assert (
-		pages.consent_data(consent.request_id, USER, store, identity)["origin"] == "added by an administrator"
-	)
+	assert "your own computer" in data["local_warning"] and data["returns_to"] == "127.0.0.1:5000"
 
 
 def test_the_consent_page_shows_nothing_to_anyone_else_or_for_a_gone_request():
@@ -105,7 +88,7 @@ def test_the_consent_page_shows_nothing_to_anyone_else_or_for_a_gone_request():
 	):
 		data = pages.consent_data(request_id, user, store, identity)
 		assert data["error"] and "assistant" not in data and "request_id" not in data
-	del store.admin_clients[CLIENT_ID]
+	del store.clients[CLIENT_ID]
 	assert pages.consent_data(consent.request_id, USER, store, identity)["error"]
 	assert consent.request_id in store.pending  # looking does not spend the request
 
@@ -128,7 +111,7 @@ def test_connections_list_only_the_users_live_grants():
 def test_a_grant_of_a_removed_client_is_still_listed_so_that_it_can_be_disconnected():
 	store = make_store()
 	connect(store)
-	del store.admin_clients[CLIENT_ID]
+	del store.clients[CLIENT_ID]
 	row = pages.connections_data(USER, store, identity)["rows"][0]
 	assert row["assistant"] == "An assistant that is no longer registered"
 
@@ -278,12 +261,6 @@ def test_the_headers_are_set_whatever_way_frappe_is_asked_for_the_page():
 		response = Response()
 		pages.add_headers(response, Request(path))
 		assert response.headers == {}, path
-
-
-def test_the_origin_shows_the_full_name_of_the_administrator():
-	consent, store = start()
-	store.full_names["admin@example.com"] = "Anna Admin"
-	assert pages.consent_data(consent.request_id, USER, store, identity)["origin"] == "added by Anna Admin"
 
 
 def test_a_grant_that_can_no_longer_be_refreshed_is_not_listed():

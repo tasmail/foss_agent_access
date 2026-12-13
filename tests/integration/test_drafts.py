@@ -8,7 +8,8 @@ import pytest
 from foss_agent_access import mcp_protocol, oauth, tools
 from foss_agent_access.frappe_backend import FrappeBackend
 from foss_agent_access.store import FrappeStore
-from tests.integration.helpers import PUBLIC, email, enable_module, mcp_context, run_tool
+from tests.integration.helpers import PUBLIC, email, mcp_context, run_tool
+from tests.integration.test_oauth import client, make_code, token_form  # noqa: F401 - the fixture is shared
 
 
 def draft(user, values, **extra):
@@ -181,40 +182,24 @@ def test_through_the_protocol_a_user_reads_what_frappe_lets_them_read():
 		)
 
 
-def test_disabling_the_user_ends_the_connection_at_the_next_call_and_refuses_the_refresh():
-	from tests.integration import test_oauth
-
-	enable_module()
-	client = frappe.get_doc(
-		{
-			"doctype": "Agent Access Client",
-			"display_name": "Faa Role Loss",
-			"redirect_uris": [{"uri": test_oauth.REDIRECT}],
-		}
-	).insert()
+def test_disabling_the_user_ends_the_connection_at_the_next_call_and_refuses_the_refresh(client):  # noqa: F811
+	store = FrappeStore()
+	code, verifier = make_code(client)
+	data = json.loads(oauth.token(token_form(client, code, verifier), store).body)
+	frappe.db.commit()
+	assert oauth.authenticate(data["access_token"], store, PUBLIC)
+	frappe.db.set_value("User", email("alice"), "enabled", 0)
 	frappe.db.commit()
 	try:
-		store = FrappeStore()
-		code, verifier = test_oauth.make_code(client.name)
-		data = json.loads(oauth.token(test_oauth.token_form(client.name, code, verifier), store).body)
-		frappe.db.commit()
-		assert oauth.authenticate(data["access_token"], store, PUBLIC)
-		frappe.db.set_value("User", email("alice"), "enabled", 0)
-		frappe.db.commit()
-		try:
-			assert oauth.authenticate(data["access_token"], store, PUBLIC) is None
-			form = {
-				"grant_type": ["refresh_token"],
-				"refresh_token": [data["refresh_token"]],
-				"client_id": [client.name],
-			}
-			assert oauth.token(form, store).status == 400
-		finally:
-			frappe.db.set_value("User", email("alice"), "enabled", 1)
-			frappe.db.commit()
+		assert oauth.authenticate(data["access_token"], store, PUBLIC) is None
+		form = {
+			"grant_type": ["refresh_token"],
+			"refresh_token": [data["refresh_token"]],
+			"client_id": [client],
+		}
+		assert oauth.token(form, store).status == 400
 	finally:
-		frappe.delete_doc("Agent Access Client", client.name, force=True)
-		frappe.db.sql("delete from `tabAgent Access Grant`")
+		frappe.db.set_value("User", email("alice"), "enabled", 1)
 		frappe.db.commit()
 
 

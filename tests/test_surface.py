@@ -29,6 +29,7 @@ def test_the_whitelisted_routes_are_exactly_these_with_these_methods_and_guest_r
 		"consent": {"methods": ["POST"]},
 		"token": {"allow_guest": True, "xss_safe": True, "methods": ["POST"]},
 		"revoke": {"allow_guest": True, "xss_safe": True, "methods": ["POST"]},
+		"register": {"allow_guest": True, "xss_safe": True, "methods": ["POST"]},
 		"disconnect": {"methods": ["POST"]},
 	}
 	assert whitelisted("mcp") == {
@@ -39,9 +40,14 @@ def test_the_whitelisted_routes_are_exactly_these_with_these_methods_and_guest_r
 			assert not whitelisted(other.stem), other
 
 
-def test_there_is_no_introspection_userinfo_or_registration_route():
+def test_there_is_no_introspection_or_userinfo_route_and_registration_is_rate_limited():
 	names = {name for module in ("api", "mcp") for name in whitelisted(module)}
-	assert not any(re.search(r"introspect|userinfo|openid|register|profile", name) for name in names)
+	assert not any(re.search(r"introspect|userinfo|openid|profile", name) for name in names)
+	source = (PACKAGE / "api.py").read_text()
+	assert (
+		"@rate_limit(limit=config.REGISTER_PER_HOUR"
+		in source[source.index("def revoke") : source.index("def register")]
+	)
 
 
 def test_the_consent_post_never_runs_for_a_bearer_request_and_needs_a_csrf_token():
