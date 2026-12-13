@@ -79,12 +79,17 @@ class FrappeStore:
 	def count_clients(self):
 		return frappe.db.count(CLIENT)
 
-	def delete_unused_clients(self, days):
-		"""Delete clients registered more than `days` ago that have no live grant (their old grants are revoked)."""
+	def delete_unused_clients(self, now):
+		"""Delete the clients without a live grant: after a day when they never had a grant, after 30 days otherwise."""
 		frappe.db.sql(
-			f"""delete from `tab{CLIENT}` where creation < %s and name not in
-			(select client_id from `tab{GRANT}` where revoked = 0 and client_id is not null)""",
-			(frappe.utils.add_days(frappe.utils.now_datetime(), -days),),
+			f"""delete from `tab{CLIENT}` where name not in (select client_id from `tab{GRANT}`
+			where revoked = 0 and refresh_expires > %(now)s and client_id is not null) and (creation < %(month)s
+			or (creation < %(day)s and name not in (select client_id from `tab{GRANT}` where client_id is not null)))""",
+			{
+				"now": now,
+				"month": frappe.utils.add_days(frappe.utils.now_datetime(), -30),
+				"day": frappe.utils.add_days(frappe.utils.now_datetime(), -1),
+			},
 		)
 
 	# --- the consent request waiting for the user: cache only, it lives 10 minutes ---
