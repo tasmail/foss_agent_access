@@ -31,7 +31,7 @@ pythonpath = ["."]
 source = ["foss_agent_access"]
 branch = true
 # These files import Frappe at module level (decorators, models), so they need a bench: they are thin wrappers around
-# the logic that the unit tests cover, and are exercised on a site (see the QA list in the README). `store.py` is tested
+# the logic that the unit tests cover, and are exercised on a site (see `docs/qa-test.md`). `store.py` is tested
 # against a recorder of `frappe.db` and `frappe.cache`.
 omit = [
 	"foss_agent_access/api.py",
