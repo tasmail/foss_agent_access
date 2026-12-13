@@ -178,6 +178,26 @@ def make_notification():
 	).insert()
 
 
+@pytest.mark.parametrize("event", ["New", "Save", "Method", "Custom"])
+def test_a_notification_that_can_act_on_a_draft_is_a_blocker(event):
+	notification = make_blocker(
+		"Notification",
+		{
+			"name": f"Faa {event}",
+			"document_type": "Faa Order",
+			"event": event,
+			"method": "after_insert",
+			"channel": "System Notification",
+			"subject": "x",
+			"message": "x",
+			"enabled": 1,
+			"recipients": [{"receiver_by_document_field": "owner"}],
+		},
+	)
+	assert FrappeBackend().draft_blockers("Faa Order") == ["a notification"]
+	notification.delete()
+
+
 def test_a_type_with_a_notification_is_refused_for_drafts():
 	notification = make_notification()
 	assert FrappeBackend().draft_blockers("Faa Order") == ["a notification"]
@@ -304,7 +324,9 @@ def test_each_kind_of_blocker_is_found():
 		for event in ("Value Change", "Submit", "Cancel")
 	]
 	assert backend.draft_blockers("Faa Order") == []
-	assert not draft("bob", {"customer": "C1"})[0]
+	logs = frappe.db.count("Notification Log")
+	assert not draft("bob", {"customer": "C1", "amount": 5})[0]
+	assert frappe.db.count("Notification Log") == logs
 	frappe.set_user("Administrator")
 	for notification in harmless:
 		notification.delete()

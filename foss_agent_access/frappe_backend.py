@@ -141,8 +141,10 @@ class FrappeBackend:
 
 	@_guarded
 	def draft_blockers(self, doctype):
-		"""What on this site would act when a draft of the type is inserted (checked at every call, plan 6.2). Frappe does
-		not run a Value Change notification on insert, nor a Submit or Cancel one on a draft."""
+		"""What on this site would act when a draft of the type is inserted (checked at every call, plan 6.2). A Submit or
+		Cancel notification never fires on a draft. A Value Change one does not fire on a plain insert; a controller whose
+		after_insert saves the document again can fire it (e.g. Asset Shift Allocation), a known gap kept so that stock
+		types such as Material Request stay draftable."""
 		found = []
 		exists = frappe.db.exists
 		after_save_events = ["New", "Save", "Method", "Custom", "Days After", "Days Before"]
