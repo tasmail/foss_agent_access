@@ -100,8 +100,10 @@ How to test it all on a site: `docs/qa-test.md`.
 
 ## OAuth layer: decisions worth knowing
 
-- Everything is off until an administrator enables it in `Agent Access Settings` with an https public address; every route
-  answers 403 before that, and switching off revokes all grants.
+- The module is on once installed; `disabled` in `Agent Access Settings` switches it off and revokes all grants. The
+  address is Frappe's `get_url()`: set `host_name` in `site_config.json` to `https://<the site's domain>`, because without
+  it Frappe takes the request's host and, on a bench not restarted by supervisor or systemd, adds the web server's port.
+  An address that is not https or carries a port makes every route answer 403 with that hint.
 - Our own endpoints and tables; Frappe's OAuth endpoints and tables are not used, and Frappe accepts none of our tokens.
   Tokens and codes are `faa_...` strings of 256 random bits, stored as SHA-256 hashes only.
 - Authorization codes live 60 seconds, work once, and are bound to client, redirect URI, PKCE challenge, resource and user;
