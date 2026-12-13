@@ -364,20 +364,23 @@ def _draft_fields(fields):
 	}
 
 
-def _links(fields, row, found):
+def _links(backend, fields, row, found):
 	"""Add `(document type, name)` of every Link and Dynamic Link value of a row: each must be readable by the user. A
-	Link to DocType names a type, not a document: the Dynamic Link it selects for is the document checked."""
+	Link to DocType names a type, not a document: the Dynamic Link it selects for is the document checked, and its type
+	must be one the read tools would open."""
 	for name, field_def in fields.items():
 		value = row.get(name)
 		if value in (None, "") or field_def["fieldtype"] not in ("Link", "Dynamic Link"):
 			continue
-		if field_def["fieldtype"] == "Link" and field_def.get("options") == "DocType":
-			continue
-		target = (
-			field_def.get("options")
-			if field_def["fieldtype"] == "Link"
-			else row.get(field_def.get("options"))
-		)
+		if field_def["fieldtype"] == "Link":
+			if field_def.get("options") == "DocType":
+				continue
+			target = field_def.get("options")
+		else:
+			target = row.get(field_def.get("options"))
+			info = backend.doctype_info(target) if isinstance(target, str) and target else None
+			if info is None or policy.denial(info):
+				raise ToolError(LINK_ERROR)
 		if not isinstance(value, str) or not isinstance(target, str) or not target:
 			raise ToolError(LINK_ERROR)
 		found.append((target, value))
@@ -426,10 +429,10 @@ def create_draft(backend, args):
 			fields = _draft_fields(child_fields.get(writable[key].get("options"), ()))
 			clean[key] = [_draft_row(row, fields) for row in value]
 			for row in clean[key]:
-				_links(fields, row, links)
+				_links(backend, fields, row, links)
 		else:
 			clean[key] = _draft_value(value)
-	_links(writable, clean, links)
+	_links(backend, writable, clean, links)
 	if not clean or _size(clean) > MAX_DRAFT_BYTES:
 		raise ToolError("The draft is empty or too large")
 	if links and not backend.links_readable(links):

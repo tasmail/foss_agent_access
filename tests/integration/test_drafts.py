@@ -125,6 +125,27 @@ def test_a_dynamic_link_needs_read_access_to_the_named_document_only():
 	assert failed and message == tools.LINK_ERROR  # C2 is outside alice's user permission
 
 
+def test_a_dynamic_link_to_a_closed_type_is_refused_even_for_a_user_who_may_read_it():
+	frappe.set_user("Administrator")
+
+	def as_admin(party_type, party):
+		values = {"customer": "C1", "party_type": party_type, "party": party}
+		result = tools.run(FrappeBackend("x"), "create_draft", {"doctype": "Faa Order", "values": values})[0]
+		return result["isError"], result["content"][0]["text"]
+
+	assert not as_admin("Faa Customer", "C1")[0]
+	for party_type, party in (("User", "Administrator"), ("System Settings", "System Settings")):
+		assert as_admin(party_type, party) == (True, tools.LINK_ERROR), party_type
+
+
+def test_a_name_equal_to_its_type_is_not_taken_as_an_existing_document():
+	frappe.set_user("Administrator")
+	backend = FrappeBackend()
+	assert backend.links_readable([("Faa Customer", "C1")])
+	for link in (("Faa No Such Type", "Faa No Such Type"), ("System Settings", "System Settings")):
+		assert not backend.links_readable([link]), link
+
+
 def test_no_secret_comes_in_through_fetch_from():
 	failed, _ = draft("bob", {"customer": "C1", "linked": "L1"})
 	assert failed

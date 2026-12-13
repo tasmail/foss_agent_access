@@ -181,7 +181,8 @@ class FrappeBackend:
 		"""Whether the user may read every linked document: Frappe's own link check does not ask. A missing document and
 		an unreadable one are the same answer, so that this cannot be used to find out what exists."""
 		return all(
-			frappe.db.exists(doctype, name) and frappe.has_permission(doctype, "read", doc=name)
+			frappe.db.exists(doctype, {"name": name})  # a dict: `exists(x, x)` is always true for a name
+			and frappe.has_permission(doctype, "read", doc=name)
 			for doctype, name in links
 		)
 
