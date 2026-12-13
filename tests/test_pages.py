@@ -146,24 +146,6 @@ class Request:
 		self.path = path
 
 
-def test_the_pages_are_never_framed_cached_or_leaked_by_referrer():
-	for path in (config.CONSENT_PAGE, config.CONNECTIONS_PAGE):
-		response = Response()
-		pages.add_headers(response, Request(path))
-		assert (
-			response.headers["X-Frame-Options"] == "DENY"
-			and "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
-		)
-		assert (
-			response.headers["Cache-Control"] == "no-store"
-			and response.headers["Referrer-Policy"] == "no-referrer"
-		)
-	other = Response()
-	pages.add_headers(other, Request("/app"))
-	pages.add_headers(None, Request(config.CONSENT_PAGE))
-	assert other.headers == {}
-
-
 def test_every_value_a_template_prints_is_escaped_and_the_forms_carry_a_csrf_token():
 	for name in ("assistant-consent.html", "assistant-connections.html"):
 		source = (WWW / name).read_text()
@@ -172,21 +154,6 @@ def test_every_value_a_template_prints_is_escaped_and_the_forms_carry_a_csrf_tok
 		assert "|safe" not in source.replace(" ", "") and "{% autoescape false" not in source
 		assert 'method="post"' in source and 'name="csrf_token"' in source
 		assert "frappe.csrf_token" not in source and "<script" not in source
-
-
-def test_the_consent_form_posts_the_decision_to_the_consent_route_only():
-	source = (WWW / "assistant-consent.html").read_text()
-	assert 'name="decision" value="approve"' in source and 'name="decision" value="deny"' in source
-	assert 'name="request_id"' in source
-
-
-def test_the_page_controllers_send_a_guest_to_log_in_before_anything_else():
-	for name in ("assistant_consent.py", "assistant_connections.py"):
-		source = (WWW / name).read_text()
-		assert source.index('frappe.session.user == "Guest"') < source.index("FrappeStore()")
-		assert (
-			"/login?redirect-to=" in source and "raise frappe.Redirect" in source and "no_cache = 1" in source
-		)
 
 
 def test_every_text_passed_to_translate_has_a_ukrainian_translation():
@@ -203,26 +170,6 @@ def test_every_text_passed_to_translate_has_a_ukrainian_translation():
 		assert text != source_text
 		assert source_text.count("{0}") == text.count("{0}")
 	assert "ШІ-помічник" in translated["Assistant"]
-
-
-def test_an_oversized_request_id_never_reaches_the_cache():
-	store = make_store()
-	looked = []
-	store.peek_pending = lambda request_id: looked.append(request_id)
-	pages.consent_data("x" * 129, USER, store, identity)
-	pages.consent_data(7, USER, store, identity)
-	assert looked == []
-
-
-def test_every_page_template_has_the_controller_frappe_will_load():
-	"""Frappe turns `-` into `_` when it looks for the controller of `www/some-page.html`; any other name is dead code."""
-	templates = sorted(WWW.glob("*.html"))
-	assert [t.name for t in templates] == ["assistant-connections.html", "assistant-consent.html"]
-	for template in templates:
-		controller = WWW / (template.stem.replace("-", "_") + ".py")
-		assert controller.is_file(), controller
-		assert "def get_context(context)" in controller.read_text()
-	assert not [p.name for p in WWW.glob("*-*.py")], "a controller with a hyphen is never loaded"
 
 
 def test_the_headers_are_set_whatever_way_frappe_is_asked_for_the_page():

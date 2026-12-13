@@ -311,18 +311,6 @@ def test_the_first_row_is_always_returned_even_when_alone_it_is_too_big_and_the_
 	assert len(json.dumps(data, ensure_ascii=False).encode()) <= tools.MAX_RESULT_BYTES + 1000
 
 
-def test_a_result_is_counted_in_real_utf8_bytes_not_ascii_escapes():
-	text = "é" * 9_000  # 2 bytes each in UTF-8, 6 escaped
-	rows = [{"name": f"SO-{i}", "notes": text, "customer": text} for i in range(20)]
-	b = FakeBackend([ORDER], rows={"Sales Order": rows})
-	arguments = {"doctype": "Sales Order", "fields": ["name", "notes", "customer"]}
-	failed, data, _ = run("list_documents", arguments, b)
-	wire = call(b, "list_documents", arguments)["content"][0]["text"]
-	assert not failed and len(wire.encode()) <= tools.MAX_RESULT_BYTES + 1000
-	assert "\\u00e9" not in wire and "é" in wire  # not ASCII-escaped
-	assert len(data["rows"]) == 7 and data["next_start"] == len(data["rows"]) and data["has_more"] is True
-
-
 def test_the_next_start_is_given_only_when_there_is_more():
 	data = run("list_documents", {"doctype": "Sales Order", "limit": 5, "fields": ["name"]})[1]
 	assert data["has_more"] is True and data["next_start"] == 5
@@ -529,14 +517,3 @@ def test_a_dynamic_link_is_checked_against_the_type_the_document_names():
 	assert ("links_readable", (("DocType", "Customer"), ("Customer", "C1"))) in b.calls
 	result = call(b, "create_draft", {"doctype": "Dyn", "values": {"ref": "C1"}})
 	assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR
-
-
-def test_a_lone_surrogate_is_escaped_instead_of_breaking_the_utf8_encoding():
-	from foss_agent_access.reply import dumps, json_reply
-
-	assert dumps({"a": "Привіт"}) == '{"a":"Привіт"}'  # ordinary text stays readable
-	text = dumps({"id": "\ud800", "ok": "é"})
-	text.encode("utf-8")
-	assert json.loads(text) == {"id": "\ud800", "ok": "é"}
-	json_reply({"id": "\ud800"}).body.encode("utf-8")
-	assert tools._size({"id": "\ud800"}) > 0

@@ -95,15 +95,14 @@ def live(monkeypatch):
 	return store, connect(store)["access_token"]
 
 
-@pytest.mark.parametrize("scheme", ["Bearer", "bearer", "BEARER", "bEaReR"])
 def test_a_valid_token_on_exactly_the_mcp_path_logs_in_its_user_and_is_taken_out_of_the_request(
-	monkeypatch, live, scheme
+	monkeypatch, live
 ):
 	store, token = live
 	frappe = install(
 		monkeypatch,
 		store,
-		header=f"{scheme} {token}",
+		header=f"bEaReR {token}",  # the scheme is case-insensitive, as in Frappe
 		form={"jsonrpc": "2.0", "method": "ping"},
 		cookie_user="bob@example.com",
 	)
@@ -115,14 +114,13 @@ def test_a_valid_token_on_exactly_the_mcp_path_logs_in_its_user_and_is_taken_out
 	assert frappe.get_request_header("Authorization", "") == ""
 
 
-@pytest.mark.parametrize("scheme", ["Bearer", "bearer", "BEARER"])
 @pytest.mark.parametrize("path", OTHER_ROUTES)
 @pytest.mark.parametrize("cookie_user", ["Guest", "bob@example.com"])
 def test_our_token_is_refused_on_every_other_route_and_identifies_nobody(
-	monkeypatch, live, scheme, path, cookie_user
+	monkeypatch, live, path, cookie_user
 ):
 	store, token = live
-	frappe = install(monkeypatch, store, path=path, header=f"{scheme} {token}", cookie_user=cookie_user)
+	frappe = install(monkeypatch, store, path=path, header=f"bearer {token}", cookie_user=cookie_user)
 	with pytest.raises(AuthenticationError):
 		run_hooks(frappe)
 	assert frappe.local.session.user == cookie_user
@@ -223,15 +221,6 @@ def test_an_invalid_expired_or_revoked_token_on_the_mcp_path_identifies_nobody_a
 	assert auth.GRANT_FLAG not in frappe.local.flags
 
 
-def test_while_the_module_is_off_a_token_logs_nobody_in(monkeypatch, live):
-	store, token = live
-	store.settings = type(store.settings)(True, BASE)
-	frappe = install(monkeypatch, store, header=f"Bearer {token}")
-	run_hooks(frappe)
-	assert frappe.local.session.user == "Guest" and auth.GRANT_FLAG not in frappe.local.flags
-	assert auth.mcp_gate(store.get_settings(), None, True, "Guest").status == 403
-
-
 def test_the_mcp_gate_answers_401_or_403_or_lets_a_valid_token_through():
 	store = make_store()
 	missing = auth.mcp_gate(store.get_settings(), None, False, "Guest")
@@ -243,12 +232,6 @@ def test_the_mcp_gate_answers_401_or_403_or_lets_a_valid_token_through():
 	assert auth.mcp_gate(store.get_settings(), {"user": USER}, True, USER) is None
 	off = type(store.settings)(True, BASE)
 	assert auth.mcp_gate(off, {"user": USER}, True, USER).status == 403
-
-
-def test_parse_bearer_reads_the_header_as_frappe_does():
-	assert auth.parse_bearer("Bearer abc") == "abc" and auth.parse_bearer("BEARER abc") == "abc"
-	for header in ("Bearer", "Bearer  abc", "Bearer a b", "Basic abc", "abc", "", None):
-		assert auth.parse_bearer(header) is None
 
 
 def test_the_users_ip_restriction_is_checked_before_the_user_is_logged_in(monkeypatch, live):

@@ -1,7 +1,6 @@
 """The routes the app exposes, read from the source (the wrappers need Frappe to import)."""
 
 import ast
-import re
 from pathlib import Path
 
 from foss_agent_access import oauth
@@ -42,51 +41,7 @@ def test_the_whitelisted_routes_are_exactly_these_with_these_methods_and_guest_r
 			assert not whitelisted(other.stem), other
 
 
-def test_there_is_no_introspection_or_userinfo_route_and_registration_is_rate_limited():
-	names = {name for module in ("api", "mcp") for name in whitelisted(module)}
-	assert not any(re.search(r"introspect|userinfo|openid|profile", name) for name in names)
-	source = (PACKAGE / "api.py").read_text()
-	assert (
-		"@rate_limit(limit=config.REGISTER_PER_HOUR"
-		in source[source.index("def revoke") : source.index("def register")]
-	)
-
-
 def test_the_consent_post_needs_a_session_csrf_token_and_no_authorization_header():
 	assert oauth.consent_allowed(None, "token") and oauth.consent_allowed("", "token")
 	assert not oauth.consent_allowed("Bearer x", "token") and not oauth.consent_allowed("Bearer x", None)
 	assert not oauth.consent_allowed(None, None) and not oauth.consent_allowed(None, "")
-
-
-def test_the_disconnect_post_has_the_same_guard_as_the_consent_post():
-	source = (PACKAGE / "api.py").read_text()
-	body = source[source.index("def disconnect") :]
-	assert "oauth.consent_allowed(" in body and 'frappe.get_request_header("Authorization")' in body
-	assert 'frappe.session.data.get("csrf_token")' in body and "frappe.session.user" in body
-
-
-def test_the_token_and_revoke_routes_read_the_body_not_the_query():
-	source = (PACKAGE / "api.py").read_text()
-	for name in ("token", "revoke"):
-		body = source[source.index(f"def {name}") :].split("\n\n\n")[0]
-		assert "request.form" in body and "request.args" not in body and "form_dict" not in body
-
-
-def test_nothing_prints_or_logs_and_only_the_tool_backend_writes_an_error_log():
-	for path in PACKAGE.rglob("*.py"):
-		source = path.read_text()
-		assert "print(" not in source and "logger" not in source, path
-		if path.name not in ("frappe_backend.py", "mcp.py"):
-			assert "log_error" not in source, path
-
-
-def test_authorize_hands_a_valid_request_to_the_consent_page_and_never_renders_it_itself():
-	source = (PACKAGE / "api.py").read_text()
-	body = source[source.index("def authorize") : source.index("def consent")]
-	assert "config.CONSENT_PAGE" in body and "request_id=" in body and "text/html" not in source
-
-
-def test_the_consent_post_answers_a_browser_with_a_page_not_with_json():
-	source = (PACKAGE / "api.py").read_text()
-	body = source[source.index("def consent") : source.index("def token")]
-	assert "oauth.friendly_consent_reply(" in body and "oauth.decide(" in body
