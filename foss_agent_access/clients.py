@@ -8,6 +8,7 @@ what the assistant says it is: the consent page marks it as unverified and shows
 import json
 import re
 import secrets
+import time
 import unicodedata
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -22,8 +23,6 @@ MAX_CLIENT_ID = 512
 MAX_URI = 2048
 MAX_NAME = 140
 MAX_REDIRECT_URIS = 10
-# When the site is full, clients older than this without a live connection are deleted to make room.
-UNUSED_CLIENT_DAYS = 30
 _FORBIDDEN_CHARS = re.compile(r"[\x00-\x20\x7f\\]")
 
 
@@ -59,6 +58,8 @@ def check_redirect_uri(uri):
 		return f"not a valid absolute http(s) URI: {str(uri)[:80]!r}"
 	if not uri.isascii():
 		return "a redirect URI must be ASCII (a host in its xn-- form, a path percent-encoded)"
+	if "%" in parts.netloc:
+		return "a redirect URI host must not be percent-encoded"
 	if parts.fragment or "#" in uri:
 		return "a redirect URI must not have a fragment"
 	if "*" in parts.netloc:
@@ -106,7 +107,7 @@ def _only(values, allowed):
 	return isinstance(values, list) and bool(values) and all(value in allowed for value in values)
 
 
-def register(body, store):
+def register(body, store, now=None):
 	"""RFC 7591: register a public client from its JSON metadata; 201 with the client information, or 400."""
 	settings = store.get_settings()
 	if active_address(settings) is None:
@@ -141,10 +142,12 @@ def register(body, store):
 	name = data.get("client_name", "")
 	if not isinstance(name, str):
 		return _invalid("invalid_client_metadata", "client_name must be a text")
-	# Control and format characters (bidi overrides, zero-width) could disguise the name on the consent page.
-	name = "".join(c for c in name if unicodedata.category(c) not in ("Cc", "Cf")).strip()[:MAX_NAME]
+	# Control, format, line-separator and combining characters (bidi overrides, zero-width, stacked marks) could
+	# disguise the name on the consent page.
+	name = "".join(c for c in name if unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp", "Mn"))
+	name = name.strip()[:MAX_NAME]
 	if store.count_clients() >= config.MAX_CLIENTS:
-		store.delete_unused_clients(UNUSED_CLIENT_DAYS)
+		store.delete_unused_clients(time.time() if now is None else now)
 	if store.count_clients() >= config.MAX_CLIENTS:
 		return json_reply(
 			{

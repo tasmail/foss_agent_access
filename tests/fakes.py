@@ -32,10 +32,14 @@ class FakeStore:
 	def count_clients(self):
 		return len(self.clients)
 
-	def delete_unused_clients(self, days):
+	def delete_unused_clients(self, now):
 		"""Like the real store, without the age: deletes the clients that have no live grant."""
-		self.deleted_unused.append(days)
-		live = {grant["client_id"] for grant in self.grants.values() if not grant.get("revoked")}
+		self.deleted_unused.append(now)
+		live = {
+			g["client_id"]
+			for g in self.grants.values()
+			if not g.get("revoked") and g.get("refresh_expires", 0) > now
+		}
 		self.clients = {cid: row for cid, row in self.clients.items() if cid in live}
 
 	def incr(self, key, amount, ttl):

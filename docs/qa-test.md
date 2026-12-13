@@ -14,8 +14,9 @@ mcp() { p=${2:-}; [ -n "$p" ] || p='{}'; curl -s -X POST "$MCP" -H @$HOME/.qa-he
 
 ## 1. Address and metadata
 
-`site_config.json` of the site has `"host_name": "https://erp.example.com"` (`bench --site SITE set-config host_name
-https://erp.example.com`); without it Frappe may give an address with a port and every route answers 403 saying so.
+`site_config.json` has `"host_name": "https://erp.example.com:443"` (the app drops `:443`; without a port `get_url()` adds the
+web server's port) or `restart_supervisor_on_update` on; otherwise every route answers 403 saying so.
+
 `curl -sL $BASE/.well-known/oauth-authorization-server` lists `registration_endpoint` and `scopes_supported: ["agent"]`;
 `curl -sL $BASE/.well-known/oauth-protected-resource` names `$MCP`; `curl -si -X POST $MCP` is 401 with `WWW-Authenticate`.
 

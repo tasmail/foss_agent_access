@@ -96,3 +96,15 @@ def test_a_tool_call_through_the_protocol_writes_one_log_row_with_no_arguments()
 	)
 	assert "SECRET-FILTER-VALUE" not in json.dumps(rows, default=str)
 	frappe.db.sql("delete from `tabAgent Access Log`")
+
+
+def test_a_failing_log_write_is_reported_by_its_type_only():
+	from foss_agent_access import mcp
+
+	class Broken:
+		def add_log(self, entry):
+			raise ValueError("SECRET-VALUE")
+
+	mcp._add_log(Broken(), {"tool": "get_document"})
+	row = frappe.get_last_doc("Error Log")
+	assert row.method == "Agent Access Log write failed" and row.error == "ValueError"
