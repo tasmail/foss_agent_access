@@ -23,7 +23,7 @@ def enable_module():
 def run_tool(user, name, arguments, label="Integration Assistant"):
 	"""Run a tool as `user` through the real backend; returns (is_error, data or message)."""
 	frappe.set_user(email(user) if "@" not in user else user)
-	result = tools.call(FrappeBackend(label), name, arguments)
+	result = tools.run(FrappeBackend(label), name, arguments)[0]
 	text = result["content"][0]["text"]
 	return result["isError"], (text if result["isError"] else json.loads(text))
 
