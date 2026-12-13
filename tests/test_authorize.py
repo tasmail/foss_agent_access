@@ -12,7 +12,6 @@ from tests.flow import (
 	make_store,
 	new_pkce,
 	q_all,
-	query_of,
 )
 
 _, CHALLENGE = new_pkce()
@@ -23,20 +22,11 @@ def begin(store=None, user=USER, **overrides):
 	return oauth.begin_authorization(q_all(authorize_params(CHALLENGE, **overrides)), user, store, NOW), store
 
 
-def assert_page_error(reply, code="invalid_request"):
-	"""An error shown to the user, never a redirect (the redirect address is not trusted yet)."""
-	assert reply.status == 400 and "Location" not in reply.headers
+def assert_page_error(reply, code="invalid_request", status=400):
+	"""An error shown to the user, never a redirect: only the user's decision sends the browser to the assistant."""
+	assert reply.status == status and "Location" not in reply.headers
 	assert body(reply)["error"] == code
 	assert reply.headers["Cache-Control"] == "no-store" and reply.headers["Pragma"] == "no-cache"
-
-
-def assert_redirect_error(reply, code, state="st-1"):
-	assert reply.status == 302
-	query = query_of(reply)
-	assert query["error"] == code and query["iss"] == "https://erp.example.com"
-	if state is not None:
-		assert query["state"] == state
-	assert reply.headers["Location"].startswith(REDIRECT + "?")
 
 
 def test_a_valid_request_waits_for_consent_and_is_remembered_for_the_user():
@@ -68,7 +58,7 @@ def test_a_guest_is_sent_to_log_in_only_after_the_request_is_valid():
 	reply, _ = begin(user="Guest")
 	assert isinstance(reply, oauth.NeedLogin)
 	reply, _ = begin(user="Guest", code_challenge_method="plain")
-	assert_redirect_error(reply, "invalid_request")
+	assert_page_error(reply, "invalid_request")
 	assert isinstance(begin(user=None)[0], oauth.NeedLogin)
 
 
@@ -140,7 +130,7 @@ def test_a_registered_loopback_redirect_on_another_port_is_accepted():
 )
 def test_only_the_code_response_type_is_accepted(response_type):
 	reply, store = begin(response_type=response_type)
-	assert_redirect_error(reply, "unsupported_response_type")
+	assert_page_error(reply, "unsupported_response_type")
 	assert not store.pending
 
 
@@ -157,7 +147,7 @@ def test_pkce_is_required_and_only_s256():
 		{"code_challenge": "short"},
 	):
 		reply, store = begin(**overrides)
-		assert_redirect_error(reply, "invalid_request")
+		assert_page_error(reply, "invalid_request")
 		assert not store.pending, overrides
 	for length in (43, 128):
 		assert isinstance(begin(code_challenge="a" * length)[0], oauth.Consent)
@@ -179,7 +169,7 @@ def test_pkce_is_required_and_only_s256():
 )
 def test_the_resource_must_be_this_servers_mcp_url(resource):
 	reply, store = begin(resource=resource)
-	assert_redirect_error(reply, "invalid_target")
+	assert_page_error(reply, "invalid_target")
 	assert not store.pending
 
 
@@ -202,32 +192,11 @@ def test_a_repeated_or_oversized_parameter_is_a_plain_error():
 		assert_page_error(oauth.begin_authorization(odd, USER, store, NOW))
 
 
-def test_error_redirects_keep_the_state_and_an_existing_query():
-	store = make_store()
-	store.add_client("aac_q", "Q", ["https://q.example/cb?tenant=1"])
-	params = q_all(
-		authorize_params(
-			CHALLENGE,
-			client_id="aac_q",
-			redirect_uri="https://q.example/cb?tenant=1",
-			response_type="token",
-			state="a b&c",
-		)
-	)
-	reply = oauth.begin_authorization(params, USER, store, NOW)
-	assert reply.headers["Location"].startswith(
-		"https://q.example/cb?tenant=1&error=unsupported_response_type"
-	)
-	assert query_of(reply)["state"] == "a b&c"
-	params = q_all(authorize_params(CHALLENGE, response_type="token", state=None))
-	assert "state" not in query_of(oauth.begin_authorization(params, USER, store, NOW))
-
-
 def test_prompt_none_never_shows_the_consent_page():
 	reply, store = begin(prompt="none")
-	assert_redirect_error(reply, "consent_required")
+	assert_page_error(reply, "consent_required")
 	reply, store = begin(user="Guest", prompt="login none")
-	assert_redirect_error(reply, "login_required")
+	assert_page_error(reply, "login_required")
 	assert not store.pending
 	assert isinstance(begin(prompt="consent")[0], oauth.Consent)
 	assert isinstance(begin(prompt="nonexistent")[0], oauth.Consent)
@@ -247,7 +216,7 @@ def test_a_user_who_may_not_connect_is_refused_before_the_consent_page():
 	store = make_store()
 	store.disabled_users.add(USER)  # the fake's "not allowed": disabled or without a connect role
 	reply, _ = begin(store)
-	assert_redirect_error(reply, "access_denied")
+	assert_page_error(reply, "access_denied", 403)
 	assert not store.pending
 	assert isinstance(
 		begin(store, user="Guest")[0], oauth.NeedLogin
