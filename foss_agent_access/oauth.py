@@ -105,7 +105,8 @@ def begin_authorization(params, user, store, now=None):
 		return error("unsupported_response_type", "Only the code response type is supported")
 	if flat.get("code_challenge_method") != "S256" or not tokens.valid_pkce_value(flat.get("code_challenge")):
 		return error("invalid_request", "PKCE with S256 and a 43 to 128 character code_challenge is required")
-	if flat.get("resource") != resource_url(base):
+	resource = flat.get("resource", resource_url(base))  # RFC 8707: a client may leave it out
+	if resource != resource_url(base):
 		return error("invalid_target", "The resource must be the MCP URL of this server")
 	if user not in (None, "", "Guest") and not store.user_allowed(user):
 		return error("access_denied", "Your account is not allowed to connect an assistant", 403)
@@ -124,7 +125,7 @@ def begin_authorization(params, user, store, now=None):
 			"redirect_uri": redirect_uri,
 			"state": state,
 			"code_challenge": flat["code_challenge"],
-			"resource": flat["resource"],
+			"resource": resource,
 			"scope": config.SCOPE,
 		},
 		config.CONSENT_TTL,

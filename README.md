@@ -18,7 +18,7 @@ of this branch.
 ## MCP endpoint and read tools (work package A3)
 
 The MCP endpoint (`/api/method/foss_agent_access.mcp.handle`) speaks Streamable HTTP with JSON responses and JSON-RPC 2.0, for
-the protocol revisions 2025-11-25 (with `initialize`) and 2026-07-28 (`server/discover`, request metadata and headers, as
+the protocol revisions 2025-06-18 and 2025-11-25 (with `initialize`) and 2026-07-28 (`server/discover`, request metadata and headers, as
 Frappe v16's own MCP endpoint does it). There is no session, no GET stream, no SSE and no batch. It checks the `Origin`
 (the site itself or a registered assistant origin), the scope of the grant and the request, then runs a tool as the grant's
 user through Frappe's permission-aware calls.
@@ -86,15 +86,10 @@ swallowed and reported to the Error Log once a minute. System Manager can read a
 than the retention (a setting, 1 to 3650 days, 90 by default; a bad value is refused when the settings are saved) in batches of
 5,000 with a commit between them, so that no run holds a long transaction.
 
-Our own counters in the cache, since Frappe's rate limiter keys only on the address or a form field: 60 tool calls a minute per
-user and assistant (429 with `Retry-After`; the limited call is logged once a minute, not once per refused call); 5,000 returned
-rows a day per connection (a failed tool result; a call that starts under the limit may overshoot by up to one result of 50 rows);
-30 drafts an hour per connection, and a `request_key` (optional, per connection, 10 minutes) so that a retried draft makes one;
-and for the guest routes (authorize, token, revoke) 30 requests a minute per address and 600 for the whole site. Only requests that
-passed the cheap validation (a known client, a registered redirect, a well-formed token) are counted, a refresh with a well-formed
-token has a bucket of its own, `Retry-After` is the real number of seconds left, and an authorize request over the limit gets a
-small page, not JSON. The cheap limiter runs before the policy and the roles are looked up. Listing the tools and pinging are not
-calls. The numbers are constants in `config.py`. With Redis down tool calls fail closed (an error) and the token route answers 500.
+Limits: 60 tool calls a minute per user and assistant (our counter in the cache; 429 with `Retry-After`), and Frappe's own
+rate limiter on the guest routes: 30 requests a minute per address for authorize, token and revoke, 20 registrations an hour
+per address. Over a guest-route limit Frappe answers 429 with its own JSON error and no `Retry-After`. A failing log write
+never fails a call. The numbers are constants in `config.py`.
 
 How to test it all on a site: `docs/qa-test.md`.
 

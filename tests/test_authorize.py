@@ -156,7 +156,6 @@ def test_pkce_is_required_and_only_s256():
 @pytest.mark.parametrize(
 	"resource",
 	[
-		None,
 		"",
 		RESOURCE + "/",
 		RESOURCE + "#f",
@@ -171,6 +170,11 @@ def test_the_resource_must_be_this_servers_mcp_url(resource):
 	reply, store = begin(resource=resource)
 	assert_page_error(reply, "invalid_target")
 	assert not store.pending
+
+
+def test_a_missing_resource_means_this_servers_mcp_url():
+	consent, store = begin(resource=None)
+	assert store.pending[consent.request_id]["resource"] == RESOURCE
 
 
 def test_a_requested_scope_is_ignored_and_the_one_scope_is_granted():
