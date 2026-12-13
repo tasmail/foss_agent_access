@@ -12,8 +12,10 @@ mcp() { p=${2:-}; [ -n "$p" ] || p='{}'; curl -s -X POST "$MCP" -H @$HOME/.qa-he
   -d "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"$1\",\"params\":$p}"; echo; }
 ```
 
-## 1. Metadata
+## 1. Address and metadata
 
+`site_config.json` of the site has `"host_name": "https://erp.example.com"` (`bench --site SITE set-config host_name
+https://erp.example.com`); without it Frappe may give an address with a port and every route answers 403 saying so.
 `curl -sL $BASE/.well-known/oauth-authorization-server` lists `registration_endpoint` and `scopes_supported: ["agent"]`;
 `curl -sL $BASE/.well-known/oauth-protected-resource` names `$MCP`; `curl -si -X POST $MCP` is 401 with `WWW-Authenticate`.
 
@@ -34,7 +36,7 @@ python3 -c 'import sys, urllib.parse as u; print(sys.argv[1] + "?" + u.urlencode
 ```
 
 Open the printed address in a browser signed in as `qa@example.com`. The consent page shows "QA client" marked as
-unverified and `127.0.0.1` as the address it returns to. Approve: the browser lands on `$CB?code=...` (the page itself fails
+unverified and `127.0.0.1:8765` as the host it returns to. Approve: the browser lands on `$CB?code=...` (the page itself fails
 to load). Copy the `code` value, then:
 
 ```
@@ -57,12 +59,13 @@ Expected: `token_type`, `expires_in` and `scope: agent` printed, the header writ
 | `get_doctype_schema` of a type with a field named `api_key` or a Password field | the field is not listed and never returned |
 | `create_draft` with `{"doctype":"Material Request","values":{"material_request_type":"Purchase","schedule_date":"2026-12-31","items":[{"item_code":"<item>","qty":1,"schedule_date":"2026-12-31","warehouse":"<warehouse>"}]}}` | a name; in Desk the document is a draft owned by `qa@example.com` with an Info comment naming "QA client"; Submit works there |
 | `create_draft` of `ToDo`, of a non-submittable type, with `"docstatus":1`, or with a link to a record the user cannot read | a tool error, no document |
-| 61 calls within a minute | the 61st answers 429 with `Retry-After` |
+| 61 calls within one clock minute (the counter resets at the start of each minute, so start right after it) | the 61st answers 429 with `Retry-After` |
 
 ## 4. Who may not connect
 
 Open the authorize address of section 2 (new `VERIFIER`/`CHALLENGE`) as Administrator and as the Website User. Each
-lands on `$CB?error=access_denied`. In a private window (a guest) it goes to the login page first.
+gets a plain 403 `access_denied` page and stays on the site. A wrong `code_challenge_method` or `resource` gives a plain
+400, never a redirect to `$CB`. In a private window (a guest) it goes to the login page first.
 
 ## 5. Confinement
 
