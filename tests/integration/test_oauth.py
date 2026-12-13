@@ -234,7 +234,7 @@ def test_clients_without_a_live_connection_are_deleted_to_make_room(client):
 		frappe.db.sql("update `tabAgent Access Client` set creation = %s where name = %s", (ago(days), name))
 	store.delete_unused_clients(__import__("time").time())
 	frappe.db.commit()
-	left = set(frappe.get_all("Agent Access Client", filters={"name": ["like", "aac_faa%"]}, pluck="name"))
+	left = set(frappe.db.sql_list("select name from `tabAgent Access Client` where name like %s", "aac_faa%"))
 	assert frappe.db.exists("Agent Access Client", client)
 	assert left == {"aac_faanew", "aac_faarevoked"}  # never used: a day; used once: 30 days
 	frappe.db.sql("delete from `tabAgent Access Client` where name like 'aac_faa%%'")
