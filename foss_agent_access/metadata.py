@@ -44,7 +44,7 @@ def protected_resource_metadata(base):
 	return {
 		"resource": resource_url(base),
 		"authorization_servers": [base],
-		"scopes_supported": list(config.SCOPES),
+		"scopes_supported": [config.SCOPE],
 		"bearer_methods_supported": ["header"],
 	}
 
@@ -62,21 +62,16 @@ def authorization_server_metadata(base):
 		"token_endpoint_auth_methods_supported": ["none"],
 		"client_id_metadata_document_supported": True,
 		"authorization_response_iss_parameter_supported": True,
-		"scopes_supported": list(config.SCOPES),
+		"scopes_supported": [config.SCOPE],
 	}
 
 
 def www_authenticate(base, token_rejected=False):
 	"""The challenge of a 401 at the MCP endpoint; `error` only when a token was sent and refused (RFC 6750)."""
-	parts = [f'resource_metadata="{base + config.PRM_PATH}"', f'scope="{config.DEFAULT_SCOPE}"']
+	parts = [f'resource_metadata="{base + config.PRM_PATH}"', f'scope="{config.SCOPE}"']
 	if token_rejected:
 		parts.insert(0, 'error="invalid_token"')
 	return "Bearer " + ", ".join(parts)
-
-
-def scope_challenge(base, scope):
-	"""The challenge of a 403 for a token whose grant lacks a scope (RFC 6750)."""
-	return f'Bearer error="insufficient_scope", scope="{scope}", resource_metadata="{base + config.PRM_PATH}"'
 
 
 def unauthorized(base, token_rejected=False):

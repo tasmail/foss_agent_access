@@ -40,7 +40,7 @@ def authorize_params(challenge, **overrides):
 		"code_challenge_method": "S256",
 		"resource": RESOURCE,
 		"state": "st-1",
-		"scope": "agent.read",
+		"scope": "agent",
 	}
 	params.update(overrides)
 	return {name: value for name, value in params.items() if value is not None}

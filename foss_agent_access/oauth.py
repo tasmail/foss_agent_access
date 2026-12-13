@@ -38,7 +38,6 @@ class Consent:
 	request_id: str
 	client: Client
 	redirect_uri: str
-	scopes: tuple
 	user: str
 
 
@@ -128,9 +127,6 @@ def begin_authorization(params, user, store, now=None, ip=""):
 		)
 	if flat.get("resource") != resource_url(base):
 		return refuse("invalid_target", "The resource must be the MCP URL of this server")
-	scopes = flat.get("scope", config.DEFAULT_SCOPE).split(" ")
-	if not scopes or not set(scopes) <= set(config.SCOPES) or len(set(scopes)) != len(scopes):
-		return refuse("invalid_scope", "Unknown or repeated scope")
 	if user not in (None, "", "Guest") and not store.user_allowed(user):
 		return refuse("access_denied", "Your account is not allowed to connect an assistant")
 	if "none" in flat.get("prompt", "").split(" "):
@@ -149,11 +145,11 @@ def begin_authorization(params, user, store, now=None, ip=""):
 			"state": state,
 			"code_challenge": flat["code_challenge"],
 			"resource": flat["resource"],
-			"scope": " ".join(scopes),
+			"scope": config.SCOPE,
 		},
 		config.CONSENT_TTL,
 	)
-	return Consent(request_id, client, redirect_uri, tuple(scopes), user)
+	return Consent(request_id, client, redirect_uri, user)
 
 
 def decide(form, user, store, now=None):

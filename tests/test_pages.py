@@ -37,7 +37,7 @@ def start(store=None, user=USER, **overrides):
 
 
 def test_the_consent_page_shows_the_facts_of_a_pending_request():
-	consent, store = start(scope="agent.read agent.draft")
+	consent, store = start()
 	data = pages.consent_data(consent.request_id, USER, store, identity)
 	assert (
 		data["error"] is None
@@ -62,9 +62,10 @@ def test_the_consent_page_shows_the_facts_of_a_pending_request():
 def test_the_consent_page_is_translated():
 	consent, store = start()
 	data = pages.consent_data(consent.request_id, USER, store, uk)
-	assert data["title"] == "UK:Connect an AI assistant" and data["permissions"] == [
-		"UK:read the data you may see"
-	]
+	assert (
+		data["title"] == "UK:Connect an AI assistant"
+		and data["permissions"][0] == "UK:read the data you may see"
+	)
 	assert data["origin"] == "UK:added by admin@example.com"
 
 
@@ -117,7 +118,7 @@ def test_connections_list_only_the_users_live_grants():
 	data = pages.connections_data(USER, store, identity)
 	assert len(data["rows"]) == 1 and data["action"] == config.DISCONNECT_PATH
 	row = data["rows"][0]
-	assert row["assistant"] == "Test Assistant" and row["permissions"] == ["read the data you may see"]
+	assert row["assistant"] == "Test Assistant"
 	assert row["connected"] == row["refreshed"] == "2027-01-15 08:00 UTC" and row["grant"].isalnum()
 	assert pages.connections_data("bob@example.com", store, identity)["rows"] == []
 	oauth.revoke(q_all({"token": mine["access_token"]}), store)
@@ -226,7 +227,6 @@ def test_the_connections_page_data_is_translated():
 	connect(store)
 	data = pages.connections_data(USER, store, uk)
 	assert data["title"] == "UK:Connected assistants" and data["disconnect"] == "UK:Disconnect"
-	assert data["rows"][0]["permissions"] == ["UK:read the data you may see"]
 
 
 def test_an_oversized_request_id_never_reaches_the_cache():
@@ -278,27 +278,6 @@ def test_the_headers_are_set_whatever_way_frappe_is_asked_for_the_page():
 		response = Response()
 		pages.add_headers(response, Request(path))
 		assert response.headers == {}, path
-
-
-def test_a_draft_permission_shows_reading_too_in_both_pages():
-	consent, store = start(scope="agent.draft")
-	assert pages.consent_data(consent.request_id, USER, store, identity)["permissions"] == [
-		"read the data you may see",
-		"prepare drafts of documents (it never posts, cancels or deletes)",
-	]
-	words = pages.scope_words(identity)
-	assert pages.permission_lines("agent.read", words) == ["read the data you may see"]
-	assert len(pages.permission_lines("agent.read agent.draft", words)) == 2
-	assert pages.permission_lines("agent.draft agent.read", words) == pages.permission_lines(
-		"agent.draft", words
-	)
-	assert pages.permission_lines("", words) == [] and pages.permission_lines(None, words) == []
-	assert pages.permission_lines("other", words) == []
-	store = make_store()
-	code_data = connect(store)
-	next(iter(store.grants.values()))["scope"] = "agent.draft"
-	assert len(pages.connections_data(USER, store, identity)["rows"][0]["permissions"]) == 2
-	assert code_data
 
 
 def test_the_origin_shows_the_full_name_of_the_administrator():

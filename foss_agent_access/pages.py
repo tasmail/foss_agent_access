@@ -15,19 +15,12 @@ from foss_agent_access.oauth import MAX_REQUEST_ID
 LOCAL_HOSTS = ("127.0.0.1", "::1", "localhost")
 
 
-def scope_words(translate):
-	return {
-		"agent.read": translate("read the data you may see"),
-		"agent.draft": translate("prepare drafts of documents (it never posts, cancels or deletes)"),
-	}
-
-
-def permission_lines(scope, words):
-	"""The permissions of a grant in plain words. A draft permission includes reading, so both are shown."""
-	scopes = set((scope or "").split(" "))
-	if "agent.draft" in scopes:
-		scopes.add("agent.read")
-	return [words[name] for name in ("agent.read", "agent.draft") if name in scopes]
+def permission_lines(translate):
+	"""What a connection may do, in plain words."""
+	return [
+		translate("read the data you may see"),
+		translate("prepare drafts of documents (it never posts, cancels or deletes)"),
+	]
 
 
 def client_origin(client, store, translate):
@@ -51,7 +44,6 @@ def consent_data(request_id, user, store, translate):
 		return {
 			"error": translate("This request has expired or is not yours. Start again in your assistant.")
 		}
-	words = scope_words(translate)
 	redirect = urlsplit(pending["redirect_uri"])
 	return {
 		"error": None,
@@ -73,7 +65,7 @@ def consent_data(request_id, user, store, translate):
 			if redirect.hostname in LOCAL_HOSTS
 			else ""
 		),
-		"permissions": permission_lines(pending["scope"], words),
+		"permissions": permission_lines(translate),
 		"notice": translate(
 			"It never has more rights than you. What the assistant reads is sent to the company that runs it."
 		),
@@ -94,7 +86,6 @@ def alive(grant, now):
 def connections_data(user, store, translate, now=None, when=_when):
 	"""What "Connected assistants" shows: the live grants of this user. `when` formats a time (epoch seconds)."""
 	now = time.time() if now is None else now
-	words = scope_words(translate)
 	rows = []
 	for grant in store.grants_of(user):
 		if not alive(grant, now):
@@ -106,7 +97,6 @@ def connections_data(user, store, translate, now=None, when=_when):
 				"assistant": client.name
 				if client
 				else translate("An assistant that is no longer registered"),
-				"permissions": permission_lines(grant["scope"], words),
 				"connected": when(grant["refresh_expires"] - config.REFRESH_TTL),
 				"refreshed": when(grant["last_used"]),
 			}
@@ -118,7 +108,6 @@ def connections_data(user, store, translate, now=None, when=_when):
 		"labels": {
 			"connected": translate("Connected"),
 			"refreshed": translate("Last renewed"),
-			"permissions": translate("Permissions"),
 		},
 		"disconnect": translate("Disconnect"),
 		"action": config.DISCONNECT_PATH,

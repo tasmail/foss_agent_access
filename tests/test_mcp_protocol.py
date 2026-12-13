@@ -4,7 +4,6 @@ import json
 import pytest
 
 from foss_agent_access import mcp_protocol as mcp
-from foss_agent_access.policy import Policy
 from tests.fakes import FakeBackend, FakeStore, doctype, field
 
 BASE = "https://erp.example.com"
@@ -26,32 +25,19 @@ ORDER = doctype(
 BACKEND = FakeBackend([ORDER], rows={"Sales Order": [{"name": "SO-1", "customer": "C"}]})
 
 
-POLICY = Policy(frozenset({"Sales User"}), (("Sales User", "Sales Order", True, True),))
-
-
 GRANT = {"name": "g1", "user": "a@example.com", "client_id": "aac_x"}
 LOGS, COUNTER = [], FakeStore()
 
 
-def context(scope="agent.read", origins=(), policy=POLICY, roles=("Sales User",), counter=None):
+def context(origins=(), counter=None):
 	return mcp.McpContext(
-		BASE,
-		{**GRANT, "scope": scope},
-		BACKEND,
-		lambda: set(origins),
-		policy,
-		frozenset(roles),
-		counter or COUNTER,
-		LOGS.append,
-		"203.0.113.9",
-		"Claude Code",
+		BASE, GRANT, BACKEND, lambda: set(origins), counter or COUNTER, LOGS.append, "203.0.113.9"
 	)
 
 
 def post(
 	payload,
 	headers=None,
-	scope="agent.read",
 	content_type="application/json",
 	origins=(),
 	body=None,
@@ -60,7 +46,7 @@ def post(
 	h = Headers({"Accept": "application/json, text/event-stream", **(headers or {})})
 	data = body if body is not None else json.dumps(payload).encode()
 	request = mcp.McpRequest(method, h, data, content_type)
-	reply = mcp.serve(request, context(scope, origins))
+	reply = mcp.serve(request, context(origins))
 	return reply, (json.loads(reply.body) if reply.body else None)
 
 
@@ -122,10 +108,7 @@ def test_ping_notifications_and_unknown_methods():
 
 def test_tools_list_and_call_run_the_tools_as_the_grants_user():
 	body = post(rpc("tools/list"))[1]["result"]
-	assert [t["name"] for t in body["tools"]][:2] == [
-		"search_doctypes",
-		"get_doctype_schema",
-	] and "ttlMs" not in body
+	assert [t["name"] for t in body["tools"]] == list(mcp.tools.HANDLERS) and "ttlMs" not in body
 	reply, body = post(
 		rpc(
 			"tools/call",
@@ -172,21 +155,6 @@ def test_an_unexpected_failure_in_a_tool_is_a_failed_result_and_elsewhere_an_int
 	monkeypatch.setattr(mcp, "_dispatch", boom)
 	reply, body = post(rpc("ping"))
 	assert reply.status == 500 and body["error"]["code"] == mcp.INTERNAL_ERROR and "secret" not in reply.body
-
-
-def test_scopes_a_read_grant_reads_a_draft_grant_reads_too_and_a_grant_without_either_is_refused():
-	assert mcp.scopes_of({"scope": "agent.read"}) == {"agent.read"}
-	assert mcp.scopes_of({"scope": "agent.draft"}) == {"agent.draft", "agent.read"}
-	assert post(rpc("tools/list"), scope="agent.draft")[0].status == 200
-	for scope in ("", "other", None):
-		reply, _ = post(rpc("tools/list"), scope=scope)
-		assert reply.status == 403 and 'error="insufficient_scope"' in reply.headers["WWW-Authenticate"]
-		assert (
-			'scope="agent.read"' in reply.headers["WWW-Authenticate"]
-			and "resource_metadata=" in reply.headers["WWW-Authenticate"]
-		)
-		assert post(rpc("tools/call", {"name": "search_doctypes"}), scope=scope)[0].status == 403
-	assert post(rpc("ping"), scope="")[0].status == 200
 
 
 def test_only_post_with_json_and_a_json_accept_is_served():
@@ -332,7 +300,7 @@ def test_the_notification_of_the_2026_revision_is_accepted_after_its_header_chec
 	assert post(message, headers)[0].status == 202
 
 
-def call_draft(scope, policy=POLICY, roles=("Sales User",)):
+def call_draft():
 	request = mcp.McpRequest(
 		"POST",
 		Headers({"Accept": "application/json"}),
@@ -347,48 +315,15 @@ def call_draft(scope, policy=POLICY, roles=("Sales User",)):
 		).encode(),
 		"application/json",
 	)
-	reply = mcp.serve(request, context(scope, policy=policy, roles=roles))
+	reply = mcp.serve(request, context())
 	return reply, json.loads(reply.body)
 
 
-def test_the_draft_tool_needs_the_draft_scope_and_says_so_with_403():
-	reply, body = call_draft("agent.read")
-	assert reply.status == 403 and 'error="insufficient_scope"' in reply.headers["WWW-Authenticate"]
-	assert 'scope="agent.draft"' in reply.headers["WWW-Authenticate"] and "result" not in body
-	assert not [c for c in BACKEND.calls if c[0] == "create_draft"]
-
-
-def test_a_draft_is_created_with_the_scope_and_a_rule():
-	reply, body = call_draft("agent.read agent.draft")
+def test_a_draft_is_created():
+	reply, body = call_draft()
 	assert reply.status == 200 and body["result"]["isError"] is False
 	assert json.loads(body["result"]["content"][0]["text"])["docstatus"] == 0
 	assert BACKEND.calls[-1][0] == "create_draft"
-
-
-def test_the_policy_decides_what_is_readable_and_without_one_nothing_is():
-	tools_call = rpc(
-		"tools/call", {"name": "list_documents", "arguments": {"doctype": "Sales Order", "fields": ["name"]}}
-	)
-	assert post(tools_call)[1]["result"]["isError"] is False
-	other_role = mcp.McpContext(
-		BASE, {"scope": "agent.read"}, BACKEND, lambda: set(), POLICY, frozenset({"Stock User"})
-	)
-	none = mcp.McpContext(BASE, {"scope": "agent.read"}, BACKEND, lambda: set())
-	for ctx in (other_role, none):
-		request = mcp.McpRequest(
-			"POST", Headers({"Accept": "*/*"}), json.dumps(tools_call).encode(), "application/json"
-		)
-		assert json.loads(mcp.serve(request, ctx).body)["result"]["isError"] is True
-
-
-def test_the_tool_list_follows_the_scope():
-	read = [t["name"] for t in post(rpc("tools/list"))[1]["result"]["tools"]]
-	both = [t["name"] for t in post(rpc("tools/list"), scope="agent.draft")[1]["result"]["tools"]]
-	assert "create_draft" not in read and "create_draft" in both
-
-
-def policy_none():
-	return Policy()
 
 
 def fresh():
@@ -396,7 +331,7 @@ def fresh():
 	return FakeStore()
 
 
-def call(counter, name="list_documents", arguments=None, scope="agent.read", **kw):
+def call(counter, name="list_documents", arguments=None):
 	arguments = (
 		{"doctype": "Sales Order", "fields": ["name"], "filters": [["customer", "=", "SECRET-VALUE"]]}
 		if arguments is None
@@ -404,7 +339,7 @@ def call(counter, name="list_documents", arguments=None, scope="agent.read", **k
 	)
 	message = json.dumps(rpc("tools/call", {"name": name, "arguments": arguments})).encode()
 	request = mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json")
-	reply = mcp.serve(request, context(scope, counter=counter, **kw))
+	reply = mcp.serve(request, context(counter=counter))
 	return reply, json.loads(reply.body)
 
 
@@ -479,30 +414,8 @@ def test_an_exhausted_row_budget_does_not_stop_a_draft_which_returns_no_rows():
 	day = int(__import__("time").time() // 86400)
 	counter.counters[f"rows:g1:{day}"] = 5000
 	values = {"doctype": "Sales Order", "values": {"customer": "C"}}
-	reply, body = call(counter, "create_draft", values, scope="agent.read agent.draft")
+	reply, body = call(counter, "create_draft", values)
 	assert reply.status == 200 and body["result"]["isError"] is False and LOGS[-1]["result"] == "ok"
-
-
-def test_the_draft_tool_is_listed_only_when_a_draft_rule_applies_to_the_users_roles():
-	def names(**kw):
-		request = mcp.McpRequest(
-			"POST", Headers({"Accept": "*/*"}), json.dumps(rpc("tools/list")).encode(), "application/json"
-		)
-		reply = mcp.serve(request, context("agent.draft", **kw))
-		return [t["name"] for t in json.loads(reply.body)["result"]["tools"]]
-
-	assert "create_draft" in names()
-	assert "create_draft" not in names(roles=("Stock User",))
-	assert "create_draft" not in names(
-		policy=Policy(frozenset({"Sales User"}), (("Sales User", "Sales Order", True, False),))
-	)
-	assert "create_draft" not in names(policy=Policy())
-
-
-def test_the_assistants_name_reaches_the_draft_it_makes():
-	BACKEND.labels.clear()
-	reply, _ = call_draft("agent.read agent.draft")
-	assert reply.status == 200 and BACKEND.labels == ["Claude Code"]
 
 
 # --- A6 review: the log never breaks a call, the cheap limiter first, drafts capped, keys, nothing free-form in the log ---
@@ -548,7 +461,7 @@ def test_a_tool_call_whose_log_write_fails_still_returns_its_result_and_a_draft_
 	reply = mcp.serve(mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json"), ctx)
 	assert reply.status == 200 and json.loads(reply.body)["result"]["isError"] is False
 	values = {"doctype": "Sales Order", "values": {"customer": "C"}}
-	ctx = context("agent.read agent.draft", counter=counter)
+	ctx = context(counter=counter)
 	ctx.log = audit.safe_writer(broken, counter, lambda: None)
 	message = json.dumps(rpc("tools/call", {"name": "create_draft", "arguments": values})).encode()
 	reply = mcp.serve(mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json"), ctx)
@@ -563,30 +476,6 @@ def test_a_limited_call_is_logged_once_per_minute_not_once_per_refused_call():
 	for _ in range(5):
 		assert call(counter)[0].status == 429
 	assert [row["result"] for row in LOGS] == ["limited"]
-
-
-def test_a_refused_call_does_not_look_up_the_policy_or_the_roles():
-	counter = fresh()
-	for _ in range(60):
-		call(counter)
-	looked = []
-	ctx = context(counter=counter)
-	ctx.policy = lambda: looked.append("policy") or POLICY
-	ctx.roles = lambda: looked.append("roles") or frozenset({"Sales User"})
-	message = json.dumps(
-		rpc("tools/call", {"name": "list_documents", "arguments": {"doctype": "Sales Order"}})
-	).encode()
-	reply = mcp.serve(mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json"), ctx)
-	assert reply.status == 429 and looked == []
-	counter2 = fresh()
-	ctx = context(counter=counter2)
-	ctx.policy = lambda: looked.append("policy") or POLICY
-	ctx.roles = lambda: looked.append("roles") or frozenset({"Sales User"})
-	assert (
-		mcp.serve(mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json"), ctx).status
-		== 200
-	)
-	assert "policy" in looked and "roles" in looked
 
 
 def test_a_tool_that_raises_unexpectedly_is_logged_as_an_error_with_no_free_text(monkeypatch):
@@ -618,7 +507,7 @@ def test_the_log_keeps_no_text_of_a_failed_call():
 
 def draft_call(counter, **extra):
 	values = {"doctype": "Sales Order", "values": {"customer": "C"}, **extra}
-	return call(counter, "create_draft", values, scope="agent.read agent.draft")
+	return call(counter, "create_draft", values)
 
 
 def test_drafts_are_capped_per_grant_per_hour():
@@ -644,7 +533,7 @@ def test_the_same_request_key_makes_one_draft_and_a_failed_draft_gives_the_key_b
 	other = draft_call(counter, request_key="k2")[1]["result"]
 	assert other["isError"] is False
 	bad = {"doctype": "Sales Order", "values": {"nope": 1}, "request_key": "k3"}
-	assert call(counter, "create_draft", bad, scope="agent.read agent.draft")[1]["result"]["isError"] is True
+	assert call(counter, "create_draft", bad)[1]["result"]["isError"] is True
 	assert (
 		draft_call(counter, request_key="k3")[1]["result"]["isError"] is False
 	)  # the failed try released the key

@@ -1,4 +1,4 @@
-"""The Frappe-only code of the policy and drafts, on the bench: who may create, what a draft may set, links, blockers."""
+"""Drafts and who may connect, on the bench: who may create, what a draft may set, links, blockers."""
 
 import json
 
@@ -8,7 +8,7 @@ import pytest
 from foss_agent_access import mcp_protocol, oauth, tools
 from foss_agent_access.frappe_backend import FrappeBackend
 from foss_agent_access.store import FrappeStore
-from tests.integration.helpers import ALL_ROLES, PUBLIC, email, enable_module, mcp_context, run_tool
+from tests.integration.helpers import PUBLIC, email, enable_module, mcp_context, run_tool
 
 
 def draft(user, values, **extra):
@@ -19,7 +19,7 @@ def order_count():
 	return frappe.db.count("Faa Order")
 
 
-def test_a_user_without_create_rights_cannot_make_a_draft_even_with_a_rule():
+def test_a_user_without_create_rights_cannot_make_a_draft():
 	before = order_count()
 	failed, message = draft("olive", {"customer": "C1", "amount": 1})
 	assert (failed, message) == (True, "Not permitted")
@@ -54,6 +54,7 @@ def test_a_draft_is_docstatus_zero_owned_by_the_user_and_marked_as_the_assistant
 	[
 		"ro_total",
 		"secret",
+		"api_key",
 		"confidential",
 		"flags",
 		"validate",
@@ -135,41 +136,26 @@ def make_notification():
 	).insert()
 
 
-def test_a_type_with_a_notification_is_refused_for_drafts_and_refused_in_the_policy_table():
-	enable_module()
+def test_a_type_with_a_notification_is_refused_for_drafts():
 	notification = make_notification()
 	assert FrappeBackend().draft_blockers("Faa Order") == ["a notification"]
 	failed, message = draft("bob", {"customer": "C1"})
 	assert failed and "a notification" in message
 	frappe.set_user("Administrator")
-	settings = frappe.get_doc("Agent Access Settings")
-	with pytest.raises(frappe.ValidationError):
-		settings.save()  # the rules ask for drafts of Faa Order
 	notification.delete()
 	assert FrappeBackend().draft_blockers("Faa Order") == []
 	assert not draft("bob", {"customer": "C1"})[0]
 
 
-def test_the_policy_and_the_connect_roles_are_read_from_the_settings():
-	enable_module()
-	policy = FrappeStore().get_policy()
-	assert policy.connect_roles == frozenset(ALL_ROLES)
-	assert ("Faa User", "Faa Order", True, True) in policy.rules and (
-		"Faa User",
-		"Faa Customer",
-		True,
-		False,
-	) in policy.rules
+def test_only_enabled_system_users_other_than_administrator_may_connect():
 	store = FrappeStore()
 	assert store.user_allowed(email("alice")) and store.user_allowed(email("mia"))
-	assert not store.user_allowed(email("nobody"))  # no connect role
-	assert not store.user_allowed("Administrator")
+	assert frappe.db.get_value("User", email("nobody"), "user_type") == "Website User"
+	assert not store.user_allowed(email("nobody"))
+	assert not store.user_allowed("Administrator") and not store.user_allowed("Guest")
 
 
-def test_through_the_protocol_with_the_real_policy_and_roles():
-	import json
-
-	enable_module()
+def test_through_the_protocol_a_user_reads_what_frappe_lets_them_read():
 	frappe.set_user(email("bob"))
 	store = FrappeStore()
 
@@ -188,16 +174,14 @@ def test_through_the_protocol_with_the_real_policy_and_roles():
 
 	listed = call("list_documents", {"doctype": "Faa Order", "fields": ["amount"]})
 	assert listed["result"]["isError"] is False
-	frappe.set_user("Administrator")
-	settings = frappe.get_doc("Agent Access Settings")
-	settings.set("rules", [{"role": "Faa User", "document_type": "Faa Customer", "read": 1}])
-	settings.save()
-	frappe.set_user(email("bob"))
-	closed = call("list_documents", {"doctype": "Faa Order", "fields": ["amount"]})
-	assert closed["result"]["isError"] is True and "not available" in closed["result"]["content"][0]["text"]
+	for doctype in ("Faa Secret", "User", "Agent Access Grant"):  # no read permission, or the fixed denylist
+		closed = call("list_documents", {"doctype": doctype})
+		assert (
+			closed["result"]["isError"] is True and "not available" in closed["result"]["content"][0]["text"]
+		)
 
 
-def test_losing_the_connect_role_ends_the_connection_at_the_next_call_and_refuses_the_refresh():
+def test_disabling_the_user_ends_the_connection_at_the_next_call_and_refuses_the_refresh():
 	from tests.integration import test_oauth
 
 	enable_module()
@@ -215,8 +199,7 @@ def test_losing_the_connect_role_ends_the_connection_at_the_next_call_and_refuse
 		data = json.loads(oauth.token(test_oauth.token_form(client.name, code, verifier), store).body)
 		frappe.db.commit()
 		assert oauth.authenticate(data["access_token"], store, PUBLIC)
-		user = frappe.get_doc("User", email("alice"))
-		user.remove_roles("Faa User")
+		frappe.db.set_value("User", email("alice"), "enabled", 0)
 		frappe.db.commit()
 		try:
 			assert oauth.authenticate(data["access_token"], store, PUBLIC) is None
@@ -227,7 +210,7 @@ def test_losing_the_connect_role_ends_the_connection_at_the_next_call_and_refuse
 			}
 			assert oauth.token(form, store).status == 400
 		finally:
-			user.add_roles("Faa User")
+			frappe.db.set_value("User", email("alice"), "enabled", 1)
 			frappe.db.commit()
 	finally:
 		frappe.delete_doc("Agent Access Client", client.name, force=True)

@@ -3,7 +3,7 @@ import json
 import pytest
 
 from foss_agent_access import tools
-from tests.fakes import FakeBackend, doctype, field, open_access
+from tests.fakes import FakeBackend, doctype, field
 
 ORDER = doctype(
 	"Sales Order",
@@ -60,14 +60,9 @@ def backend(**extra):
 	)
 
 
-def run(name, arguments, b=None, access=None):
+def run(name, arguments, b=None):
 	b = b or backend()
-	result = tools.call(
-		b,
-		name,
-		arguments,
-		access or open_access("Sales Order", "User", "Issue", "Communication", "Nope", "Other", "Multi"),
-	)
+	result = tools.call(b, name, arguments)
 	text = result["content"][0]["text"]
 	return result["isError"], (text if result["isError"] else json.loads(text)), b
 
@@ -78,15 +73,14 @@ def error_of(name, arguments):
 	return message
 
 
-def test_the_draft_tool_is_listed_only_for_a_grant_with_the_draft_scope():
-	assert "create_draft" not in [d["name"] for d in tools.definitions({"agent.read"})]
-	listed = tools.definitions({"agent.read", "agent.draft"})
+def test_the_draft_tool_is_always_listed_last():
+	listed = tools.definitions()
 	assert [d["name"] for d in listed][-1] == "create_draft"
 	assert listed[-1]["annotations"]["readOnlyHint"] is False and "never" not in listed[-1]["description"][:3]
 
 
 def test_the_definitions_are_read_only_and_mark_the_data_untrusted():
-	definitions = tools.definitions({"agent.read"})
+	definitions = tools.definitions()[:-1]
 	assert [d["name"] for d in definitions] == [
 		"search_doctypes",
 		"get_doctype_schema",
@@ -105,10 +99,10 @@ def test_the_definitions_are_read_only_and_mark_the_data_untrusted():
 
 def test_search_finds_only_open_types_and_never_a_closed_one():
 	failed, data, _ = run("search_doctypes", {})
-	assert not failed and [d["name"] for d in data["doctypes"]] == ["Sales Order"]
+	assert not failed and [d["name"] for d in data["doctypes"]] == ["Issue", "Sales Order"]
 	assert run("search_doctypes", {"query": "sales"})[1]["doctypes"][0]["name"] == "Sales Order"
 	assert run("search_doctypes", {"query": "user"})[1]["doctypes"] == []
-	assert run("search_doctypes", {"limit": 1})[1]["has_more"] is False
+	assert run("search_doctypes", {"limit": 1})[1]["has_more"] is True
 
 
 def test_the_schema_lists_readable_data_fields_only():
@@ -124,7 +118,7 @@ def test_the_schema_lists_readable_data_fields_only():
 	}
 
 
-@pytest.mark.parametrize("doctype_name", ["User", "Issue", "Nope", "sales order", "Communication"])
+@pytest.mark.parametrize("doctype_name", ["User", "Nope", "sales order", "Communication"])
 def test_a_closed_missing_or_unreadable_type_gives_the_same_answer(doctype_name):
 	messages = {
 		error_of(tool, {"doctype": doctype_name, **extra})
@@ -346,7 +340,7 @@ def test_a_result_is_counted_in_real_utf8_bytes_not_ascii_escapes():
 	b = FakeBackend([ORDER], rows={"Sales Order": rows})
 	arguments = {"doctype": "Sales Order", "fields": ["name", "notes", "customer"]}
 	failed, data, _ = run("list_documents", arguments, b)
-	wire = tools.call(b, "list_documents", arguments, open_access("Sales Order"))["content"][0]["text"]
+	wire = tools.call(b, "list_documents", arguments)["content"][0]["text"]
 	assert not failed and len(wire.encode()) <= tools.MAX_RESULT_BYTES + 1000
 	assert "\\u00e9" not in wire and "é" in wire  # not ASCII-escaped
 	assert len(data["rows"]) == 7 and data["next_start"] == len(data["rows"]) and data["has_more"] is True
@@ -375,13 +369,9 @@ def test_a_field_the_user_may_not_read_is_not_named_even_as_null():
 	assert document == {"name": "C", "customer": "X", "docstatus": 0, "idx": 0, "doctype": "Sales Order"}
 
 
-def drafting(b=None, scopes=("agent.read", "agent.draft"), drafts=("Sales Order",)):
-	return b or backend(), open_access("Sales Order", drafts=drafts, scopes=scopes)
-
-
-def draft(arguments, b=None, **kw):
-	b, access = drafting(b, **kw)
-	result = tools.call(b, "create_draft", arguments, access)
+def draft(arguments, b=None):
+	b = b or backend()
+	result = tools.call(b, "create_draft", arguments)
 	text = result["content"][0]["text"]
 	return result["isError"], (text if result["isError"] else json.loads(text)), b
 
@@ -453,21 +443,18 @@ def test_only_writable_known_fields_and_plain_values_are_accepted():
 		assert failed and not [c for c in b.calls if c[0] == "create_draft"], values
 
 
-def test_a_draft_needs_the_rule_the_scope_and_a_submittable_type():
-	for kwargs in ({"drafts": ()}, {"scopes": ("agent.read",)}):
-		failed, message, b = draft(GOOD, **kwargs)
-		assert failed and message == tools.NOT_FOUND and not [c for c in b.calls if c[0] == "create_draft"]
+def test_a_draft_needs_a_readable_open_submittable_type():
+	failed, message, b = draft({**GOOD, "doctype": "User"})
+	assert failed and message == tools.NOT_FOUND and not [c for c in b.calls if c[0] == "create_draft"]
 	plain = doctype("Item", [field("item_name", writable=True)], is_submittable=False)
 	b = FakeBackend([plain])
-	access = open_access("Item", drafts=("Item",))
-	result = tools.call(b, "create_draft", {"doctype": "Item", "values": {"item_name": "x"}}, access)
+	result = tools.call(b, "create_draft", {"doctype": "Item", "values": {"item_name": "x"}})
 	assert result["isError"] and "submittable" in result["content"][0]["text"]
 	todo = doctype("ToDo", [field("description", writable=True)], is_submittable=True)
 	result = tools.call(
 		FakeBackend([todo]),
 		"create_draft",
 		{"doctype": "ToDo", "values": {"description": "x"}},
-		open_access("ToDo", drafts=("ToDo",)),
 	)
 	assert result["isError"] and "external effects" in result["content"][0]["text"]
 
@@ -481,29 +468,6 @@ def test_a_type_that_triggers_other_actions_is_refused_at_call_time():
 		and not [c for c in b.calls if c[0] == "create_draft"]
 	)
 	assert ("draft_blockers", "Sales Order") in b.calls
-
-
-def test_reading_follows_the_policy_table():
-	b = backend()
-	only_orders = open_access("Sales Order")
-	assert (
-		tools.call(b, "list_documents", {"doctype": "Sales Order", "fields": ["name"]}, only_orders)[
-			"isError"
-		]
-		is False
-	)
-	nothing = open_access()
-	for name, args in (
-		("get_doctype_schema", {"doctype": "Sales Order"}),
-		("list_documents", {"doctype": "Sales Order"}),
-		("count_documents", {"doctype": "Sales Order"}),
-		("get_document", {"doctype": "Sales Order", "name": "SO-1"}),
-	):
-		result = tools.call(b, name, args, nothing)
-		assert result["isError"] and result["content"][0]["text"] == tools.NOT_FOUND
-	assert json.loads(tools.call(b, "search_doctypes", {}, nothing)["content"][0]["text"])["doctypes"] == []
-	no_read_scope = open_access("Sales Order", scopes=())
-	assert tools.call(b, "get_doctype_schema", {"doctype": "Sales Order"}, no_read_scope)["isError"]
 
 
 def test_a_draft_over_the_size_cap_is_refused():
@@ -610,31 +574,13 @@ def test_a_dynamic_link_is_checked_against_the_type_the_document_names():
 		is_submittable=True,
 	)
 	b = FakeBackend([dyn])
-	access = open_access("Dyn", drafts=("Dyn",))
 	result = tools.call(
-		b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": "Customer", "ref": "C1"}}, access
+		b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": "Customer", "ref": "C1"}}
 	)
 	assert not result["isError"]
 	assert ("links_readable", (("DocType", "Customer"), ("Customer", "C1"))) in b.calls
-	result = tools.call(b, "create_draft", {"doctype": "Dyn", "values": {"ref": "C1"}}, access)
+	result = tools.call(b, "create_draft", {"doctype": "Dyn", "values": {"ref": "C1"}})
 	assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR
-
-
-def test_the_assistants_name_goes_to_the_backend_for_the_mark_on_the_draft():
-	b = backend()
-	access = open_access("Sales Order", drafts=("Sales Order",), label="Claude Code")
-	tools.call(b, "create_draft", GOOD, access)
-	assert b.labels == ["Claude Code"]
-
-
-def test_the_draft_tool_is_hidden_when_no_draft_rule_applies_to_the_user():
-	assert "create_draft" not in [
-		d["name"] for d in tools.definitions({"agent.read", "agent.draft"}, can_draft=False)
-	]
-	assert "create_draft" in [
-		d["name"] for d in tools.definitions({"agent.read", "agent.draft"}, can_draft=True)
-	]
-	assert "create_draft" not in [d["name"] for d in tools.definitions({"agent.read"}, can_draft=True)]
 
 
 def test_the_request_key_is_accepted_and_advertised_because_the_endpoint_implements_it():

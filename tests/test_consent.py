@@ -47,7 +47,7 @@ def test_approve_redirects_with_a_code_the_state_and_the_issuer():
 		"redirect_uri": REDIRECT,
 		"code_challenge": challenge,
 		"resource": RESOURCE,
-		"scope": "agent.read",
+		"scope": "agent",
 		"expires": NOW + 60,
 		"used": False,
 		"grant_name": None,

@@ -14,7 +14,6 @@
 	{% for row in rows %}
 	<div class="card mb-3"><div class="card-body">
 		<h5 class="card-title">{{ row.assistant | e }}</h5>
-		<p class="mb-1">{{ labels.permissions | e }}: {{ row.permissions | join(", ") | e }}</p>
 		<p class="mb-1">{{ labels.connected | e }}: {{ row.connected | e }}</p>
 		<p class="mb-2">{{ labels.refreshed | e }}: {{ row.refreshed | e }}</p>
 		<form method="post" action="{{ action | e }}" class="assistant-actions">

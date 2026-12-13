@@ -53,7 +53,11 @@ def test_the_module_in_modules_txt_has_its_folder():
 	modules = (PACKAGE / "modules.txt").read_text().splitlines()
 	assert modules == ["Agent Access"]
 	assert (PACKAGE / "agent_access" / "__init__.py").is_file()
-	assert (PACKAGE / "patches.txt").read_text().strip() == ""
+	assert (PACKAGE / "patches.txt").read_text().split() == [
+		"[post_model_sync]",
+		"foss_agent_access.patches.drop_removed_doctypes",
+	]
+	assert (PACKAGE / "patches" / "drop_removed_doctypes.py").is_file()
 
 
 def test_frappe_is_a_bench_dependency_not_a_pip_one():

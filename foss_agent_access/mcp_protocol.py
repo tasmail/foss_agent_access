@@ -2,8 +2,8 @@
 
 Two protocol revisions are served, as Frappe v16's own MCP endpoint does: 2025-11-25 (a legacy `initialize` handshake) and
 2026-07-28 (no handshake, `server/discover`, request metadata headers and `_meta`). There is no session, no GET stream, no
-SSE and no batch. Authentication has already happened (`auth.py`); this module checks the origin, the scope and the request,
-and runs the tool as the grant's user through the backend. Whatever goes wrong becomes a JSON-RPC error or a failed tool
+SSE and no batch. Authentication has already happened (`auth.py`); this module checks the origin and the request, and runs
+the tool as the grant's user through the backend. Whatever goes wrong becomes a JSON-RPC error or a failed tool
 result, never an unhandled exception.
 """
 
@@ -13,7 +13,7 @@ import json
 import time
 from dataclasses import dataclass
 
-from foss_agent_access import __version__, audit, config, limits, metadata, policy, tools
+from foss_agent_access import __version__, audit, config, limits, tools
 from foss_agent_access.reply import NO_STORE, Reply, json_reply
 
 LATEST = "2026-07-28"
@@ -62,12 +62,9 @@ class McpContext:
 	grant: dict
 	backend: object
 	allowed_origins: object  # a callable returning a set, asked only when an Origin header is present
-	policy: object = None  # `policy.Policy`; none means nothing is allowed
-	roles: frozenset = frozenset()
 	counter: object = None  # `incr(key, amount, ttl)`: see `limits.py`
 	log: object = None  # called with a log row
 	ip: str = ""
-	client_name: str = ""
 
 
 @dataclass
@@ -226,28 +223,6 @@ def _identity(value):
 	return isinstance(value, dict) and all(isinstance(value.get(key), str) for key in ("name", "version"))
 
 
-def scopes_of(grant):
-	scopes = set((grant.get("scope") or "").split(" "))
-	if "agent.draft" in scopes:
-		scopes.add("agent.read")  # drafting implies reading
-	return scopes
-
-
-def require_scope(context, scope):
-	if scope not in scopes_of(context.grant):
-		raise McpError(
-			INVALID_REQUEST,
-			"The connection does not have the scope " + scope,
-			403,
-			headers={"WWW-Authenticate": metadata.scope_challenge(context.base, scope)},
-		)
-
-
-def _value(item):
-	"""A context value that may be given lazily (a callable), so that nothing is looked up for a call that is refused."""
-	return item() if callable(item) else item
-
-
 def _call_tool(context, name, arguments):
 	"""Run a tool inside the limits and write its log row; the cheap limiter runs before anything is looked up."""
 	started, now = time.monotonic(), time.time()
@@ -280,14 +255,8 @@ def _call_tool(context, name, arguments):
 			],
 			"isError": True,
 		}
-	access = policy.Access(
-		_value(context.policy) or policy.Policy(),
-		frozenset(_value(context.roles)),
-		frozenset(scopes_of(grant)),
-		_value(context.client_name),
-	)
 	try:
-		result, summary = tools.run(context.backend, name, arguments, access)
+		result, summary = tools.run(context.backend, name, arguments)
 	except Exception:  # noqa: BLE001 - logged as an error, then answered like any failed tool
 		if isinstance(key, str) and key:
 			limits.release_key(counter, grant, key)
@@ -331,21 +300,10 @@ def _dispatch(method, params, version, context):
 			"cacheScope": "private",
 		}
 	if method == "tools/list":
-		require_scope(context, "agent.read")
-		return {
-			"tools": tools.definitions(
-				scopes_of(context.grant),
-				policy.can_draft(_value(context.policy) or policy.Policy(), _value(context.roles)),
-			),
-			"ttlMs": 3_600_000,
-			"cacheScope": "private",
-		}
+		return {"tools": tools.definitions(), "ttlMs": 3_600_000, "cacheScope": "private"}
 	if method == "tools/call":
-		require_scope(context, "agent.read")
 		name, arguments = params.get("name"), params.get("arguments", {})
 		if not isinstance(name, str) or name not in tools.HANDLERS or not isinstance(arguments, dict):
 			raise McpError(INVALID_PARAMS, "tools/call needs the name of a tool and an object of arguments")
-		if name in tools.DRAFT_TOOLS:
-			require_scope(context, "agent.draft")
 		return _call_tool(context, name, arguments)
 	raise McpError(METHOD_NOT_FOUND, "Unknown MCP method", 200)

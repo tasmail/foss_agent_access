@@ -109,6 +109,7 @@ def build_world():
 					},
 					{"fieldname": "amount", "fieldtype": "Currency", "label": "Amount"},
 					{"fieldname": "secret", "fieldtype": "Password", "label": "Secret"},
+					{"fieldname": "api_key", "fieldtype": "Data", "label": "API key"},
 					{
 						"fieldname": "confidential",
 						"fieldtype": "Data",
@@ -187,6 +188,7 @@ def build_world():
 					"customer": customer,
 					"amount": amount,
 					"secret": f"top-secret-{amount}",
+					"api_key": f"API-KEY-VALUE-{amount}",
 					"confidential": f"for-managers-{amount}",
 					"items": [
 						{

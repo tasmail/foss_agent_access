@@ -73,6 +73,9 @@ def child_fields(child, parent):
 
 
 class FrappeBackend:
+	def __init__(self, label=""):
+		self.label = label  # the assistant's name, written on the drafts it makes
+
 	@_guarded
 	def list_doctypes(self):
 		names = frappe.get_user().get_can_read()
@@ -181,7 +184,7 @@ class FrappeBackend:
 			for doctype, name in links
 		)
 
-	def create_draft(self, doctype, values, label=""):
+	def create_draft(self, doctype, values):
 		"""Insert as the session user, through the normal permission path; always docstatus 0, marked as the assistant's."""
 		try:
 			doc = frappe.new_doc(doctype)
@@ -190,7 +193,7 @@ class FrappeBackend:
 			doc.insert()
 			doc.add_comment(
 				"Info",
-				f"Prepared by an AI assistant ({escape(label or 'unknown')}) on behalf of "
+				f"Prepared by an AI assistant ({escape(self.label or 'unknown')}) on behalf of "
 				f"{escape(frappe.session.user)}. Please review.",
 			)
 			return {"name": doc.name}

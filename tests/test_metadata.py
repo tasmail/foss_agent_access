@@ -13,7 +13,7 @@ def test_protected_resource_metadata_lists_the_four_fields():
 	assert doc == {
 		"resource": BASE + "/api/method/foss_agent_access.mcp.handle",
 		"authorization_servers": [BASE],
-		"scopes_supported": ["agent.read", "agent.draft"],
+		"scopes_supported": ["agent"],
 		"bearer_methods_supported": ["header"],
 	}
 
@@ -27,7 +27,7 @@ def test_authorization_server_metadata_advertises_only_what_is_implemented():
 	assert doc["token_endpoint_auth_methods_supported"] == ["none"]
 	assert doc["client_id_metadata_document_supported"] is True
 	assert doc["authorization_response_iss_parameter_supported"] is True
-	assert doc["scopes_supported"] == ["agent.read", "agent.draft"]
+	assert doc["scopes_supported"] == ["agent"]
 	assert doc["revocation_endpoint_auth_methods_supported"] == ["none"]
 	for url in ("authorization_endpoint", "token_endpoint", "revocation_endpoint"):
 		assert doc[url].startswith(BASE + "/api/method/foss_agent_access.api.")
@@ -105,7 +105,7 @@ def test_metadata_routes_answer_json_while_on():
 def test_the_401_challenge_points_at_the_resource_metadata():
 	assert metadata.www_authenticate(BASE) == (
 		'Bearer resource_metadata="https://erp.example.com/api/method/foss_agent_access.api.protected_resource_metadata",'
-		' scope="agent.read"'
+		' scope="agent"'
 	)
 	assert metadata.www_authenticate(BASE, token_rejected=True).startswith(
 		'Bearer error="invalid_token", resource_metadata='

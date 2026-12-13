@@ -12,7 +12,6 @@ then rolled back so that the caller's next statement sees the winner's row.
 import frappe
 
 from foss_agent_access.config import RETIRED_ENTRY, RETIRED_KEEP, Settings
-from foss_agent_access.policy import Policy, may_connect
 
 GRANT = "Agent Access Grant"
 CODE = "Agent Access Code"
@@ -167,26 +166,11 @@ class FrappeStore:
 			for row in frappe.get_all(
 				GRANT,
 				filters={"user": user, "revoked": 0},
-				fields=["name", "client_id", "scope", "last_used", "refresh_expires"],
+				fields=["name", "client_id", "last_used", "refresh_expires"],
 				order_by="creation desc",
 				limit_page_length=100,
 			)
 		]
-
-	def get_policy(self):
-		"""The roles that may connect and the rules of the policy table, from the settings."""
-		rows = frappe.db.sql(
-			"select role, document_type, `read`, `draft` from `tabAgent Access Rule` where parent = %s and parenttype = %s",
-			(SETTINGS, SETTINGS),
-		)
-		roles = frappe.db.sql_list(
-			"select role from `tabAgent Access Role` where parent = %s and parenttype = %s",
-			(SETTINGS, SETTINGS),
-		)
-		return Policy(
-			frozenset(roles),
-			tuple((role, doctype, bool(read), bool(draft)) for role, doctype, read, draft in rows),
-		)
 
 	# --- counters and the activity log ---
 
@@ -205,10 +189,11 @@ class FrappeStore:
 		return frappe.utils.get_fullname(user)
 
 	def user_allowed(self, user):
-		"""The user is enabled and has a role the administrator lets connect assistants."""
-		if not frappe.db.get_value("User", user, "enabled"):
+		"""An enabled System User other than Administrator (D5); Website Users and guests never."""
+		if user == "Administrator":
 			return False
-		return may_connect(self.get_policy(), user, frappe.get_roles(user))
+		row = frappe.db.get_value("User", user, ["enabled", "user_type"], as_dict=True)
+		return bool(row and row.enabled and row.user_type == "System User")
 
 	def revoke_all(self):
 		"""Revoke every grant and drop the pending codes (the module is switched off)."""

@@ -59,7 +59,6 @@ def make_code(client_id, user="alice"):
 			code_challenge=challenge,
 			code_challenge_method="S256",
 			resource=RESOURCE,
-			scope="agent.read",
 			state="s",
 		),
 		email(user),
@@ -174,7 +173,12 @@ def test_switching_the_module_off_revokes_every_grant_and_drops_the_codes(client
 	enable_module()
 
 
-def test_the_document_types_were_imported_with_their_tables_and_fields():
+def test_the_document_types_were_imported_and_the_patch_is_safe_when_nothing_is_left_to_remove():
+	from foss_agent_access.patches import drop_removed_doctypes
+
+	drop_removed_doctypes.execute()
+	drop_removed_doctypes.execute()
+	assert not frappe.db.exists("DocType", "Agent Access Rule")
 	for name in DOCTYPES:
 		assert frappe.db.exists("DocType", name), name
 	assert frappe.db.has_column("Agent Access Grant", "refresh_token_hash")

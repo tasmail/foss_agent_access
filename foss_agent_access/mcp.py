@@ -17,13 +17,12 @@ def handle():
 	if refusal:
 		return to_response(refusal)
 	request = frappe.request
+	client = clients.find_client(grant["client_id"], store)
 	context = mcp_protocol.McpContext(
 		active_address(settings),
 		grant,
-		FrappeBackend(),
+		FrappeBackend(client.name if client else "unknown"),
 		lambda: clients.origins(store),
-		store.get_policy,
-		lambda: frozenset(frappe.get_roles()),
 		store,
 		audit.safe_writer(
 			store.add_log,
@@ -31,7 +30,6 @@ def handle():
 			lambda: frappe.log_error(title="Agent Access: the activity log cannot be written"),
 		),
 		frappe.local.request_ip,
-		lambda: getattr(clients.find_client(grant["client_id"], store), "name", "unknown"),
 	)
 	return to_response(
 		mcp_protocol.serve(
