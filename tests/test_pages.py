@@ -336,16 +336,12 @@ def test_the_buttons_are_big_stacked_on_small_screens_and_show_focus():
 	assert "flex-wrap: wrap" in (WWW / "assistant-consent.html").read_text()
 
 
-def test_the_portal_menu_and_the_settings_form_link_to_the_connections_page():
+def test_the_portal_menu_links_to_the_connections_page():
 	from foss_agent_access import hooks
 
 	assert hooks.portal_menu_items == [
 		{"title": "Connected assistants", "route": config.CONNECTIONS_PAGE, "role": ""}
 	]
-	script = (
-		PACKAGE / "agent_access" / "doctype" / "agent_access_settings" / "agent_access_settings.js"
-	).read_text()
-	assert config.CONNECTIONS_PAGE in script and "add_custom_button" in script
 
 
 def test_a_failed_consent_post_goes_back_to_the_page_that_explains_it():

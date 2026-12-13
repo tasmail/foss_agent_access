@@ -1,7 +1,7 @@
 """The metadata documents: protected resource (RFC 9728) and authorization server (RFC 8414), and the 401 challenge.
 
-The issuer is the public address of the site (an origin, no path), so the metadata URL of RFC 8414 is the issuer plus
-`/.well-known/oauth-authorization-server`, and `iss` (RFC 9207) is the same string.
+The issuer is the address of the site (Frappe's `get_url()` as an https origin, no path), so the metadata URL of RFC 8414
+is the issuer plus `/.well-known/oauth-authorization-server`, and `iss` (RFC 9207) is the same string.
 """
 
 from urllib.parse import urlsplit
@@ -9,52 +9,31 @@ from urllib.parse import urlsplit
 from foss_agent_access import config
 from foss_agent_access.reply import forbidden, json_reply
 
-
-def switched_off(was_enabled, enabled):
-	"""Whether saving the settings turned the module off, which revokes every grant."""
-	return bool(was_enabled) and not enabled
+OFF = "Assistant access is switched off on this site (Agent Access Settings)"
+NO_HTTPS = "Assistant access needs the site to be served over https; its address is {0}"
 
 
-def normalize_public_address(value):
-	"""`https://host[:port]` without a path, query, fragment or credentials; raises ValueError otherwise.
-
-	One spelling per site: lower case, ASCII (an internationalised name is written in punycode), no trailing dot, and
-	no port 0 or default port 443, so that the issuer and the resource compare as strings.
-	"""
-	text = (value or "").strip()
+def site_address(url):
+	"""`https://host[:port]`, lower case, without a path or the default port; None when the address is not https."""
 	try:
-		parts = urlsplit(text)
-		_ = parts.port
+		parts = urlsplit((url or "").strip())
+		port = parts.port
 	except ValueError:
-		raise ValueError("The public address is not a valid URL") from None
-	if (
-		parts.scheme != "https"
-		or not parts.hostname
-		or "@" in parts.netloc
-		or parts.path not in ("", "/")
-		or parts.query
-		or parts.fragment
-		or "#" in text
-		or "?" in text
-	):
-		raise ValueError("The public address must be an https origin such as https://erp.example.com")
-	host = parts.hostname
-	if not host.isascii() or host.endswith(".") or parts.port in (0, 443):
-		raise ValueError(
-			"The public address must be written without a trailing dot, in ASCII (punycode for an international name) "
-			"and without the port 0 or 443"
-		)
-	return f"https://{parts.netloc.lower()}"
+		return None
+	if parts.scheme != "https" or not parts.hostname or "@" in parts.netloc:
+		return None
+	host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
+	return f"https://{host}" + (f":{port}" if port not in (None, 443) else "")
 
 
 def active_address(settings):
-	"""The canonical public address when the module is switched on and set up, else None (the module is inert)."""
-	if not settings.enabled:
-		return None
-	try:
-		return normalize_public_address(settings.public_address)
-	except ValueError:
-		return None
+	"""The site's address when the module is on and the site is on https, else None (the module is inert)."""
+	return None if settings.disabled else site_address(settings.address)
+
+
+def off_reply(settings):
+	"""The 403 of every route while the module is inert, with the reason."""
+	return forbidden(OFF if settings.disabled else NO_HTTPS.format(settings.address[:200] or "unknown"))
 
 
 def resource_url(base):
@@ -108,9 +87,9 @@ def unauthorized(base, token_rejected=False):
 
 
 def document_reply(kind, settings):
-	"""The reply of a metadata route: 403 while the module is off, else the document."""
+	"""The reply of a metadata route: 403 while the module is inert, else the document."""
 	base = active_address(settings)
 	if base is None:
-		return forbidden()
+		return off_reply(settings)
 	build = {"resource": protected_resource_metadata, "server": authorization_server_metadata}[kind]
 	return json_reply(build(base))

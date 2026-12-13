@@ -235,10 +235,11 @@ def test_revocations_touch_only_what_they_name(fake):
 	assert "where revoked = 0" in update[0] and delete[0] == "delete from `tabAgent Access Code`"
 
 
-def test_settings_are_read_as_booleans_and_text(fake):
+def test_settings_are_the_switch_and_the_address_frappe_gives(fake):
 	frappe, store = fake
-	assert store.get_settings() == config.Settings(False, "")
-	frappe.db.singles = {"enabled": 1, "public_address": "https://erp.example.com"}
+	frappe.utils = types.SimpleNamespace(get_url=lambda: "https://erp.example.com")
+	assert store.get_settings() == config.Settings(False, "https://erp.example.com")
+	frappe.db.singles = {"disabled": 1}
 	assert store.get_settings() == config.Settings(True, "https://erp.example.com")
 
 
@@ -322,42 +323,10 @@ def test_a_counter_adds_in_the_cache_and_sets_its_expiry_once(fake):
 	)
 
 
-def test_log_rows_are_inserted_and_the_retention_setting_is_read(fake):
+def test_log_rows_are_inserted(fake):
 	frappe, store = fake
 	store.add_log({"user": "a", "tool": "t"})
 	assert frappe.inserted[-1] == {"doctype": "Agent Access Log", "user": "a", "tool": "t"}
-	frappe.db.singles = {"log_retention_days": 30}
-	assert store.get_retention_days() == 30
-
-
-def test_old_log_rows_are_deleted_in_committed_batches_until_a_short_batch(fake):
-	frappe, store = fake
-	frappe.utils = types.SimpleNamespace(
-		add_days=lambda moment, days: ("cutoff", moment, days), now_datetime=lambda: "now"
-	)
-	frappe.db.rowcounts = [5000, 5000, 120]
-	store.delete_logs_older_than(30)
-	deletes = [s for s in frappe.db.statements if "delete from `tabAgent Access Log`" in str(s[0])]
-	assert len(deletes) == 3 and frappe.db.commits == 3
-	assert deletes[0] == (
-		"delete from `tabAgent Access Log` where creation < %s limit 5000",
-		("cutoff", "now", -30),
-	)
-
-
-def test_the_deletion_run_is_capped_and_a_clean_table_costs_one_statement(fake):
-	frappe, store = fake
-	frappe.utils = types.SimpleNamespace(add_days=lambda moment, days: "cutoff", now_datetime=lambda: "now")
-	frappe.db.rowcount = 5000  # always a full batch
-	store.delete_logs_older_than(90)
-	assert (
-		len([s for s in frappe.db.statements if "delete from" in str(s[0])]) == 200
-		and frappe.db.commits == 200
-	)
-	frappe.db.statements.clear()
-	frappe.db.rowcount, frappe.db.commits = 0, 0
-	store.delete_logs_older_than(90)
-	assert len(frappe.db.statements) == 1 and frappe.db.commits == 1
 
 
 def test_a_grant_read_from_the_database_carries_its_name(fake):

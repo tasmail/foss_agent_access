@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from foss_agent_access import audit, config, limits, oauth, retention, tools
+from foss_agent_access import audit, config, limits, oauth, tools
 from tests.fakes import FakeBackend, FakeStore, doctype, field, open_access
 from tests.flow import CLIENT_ID, NOW, USER, authorize_params, make_store, new_pkce, q, q_all
 
@@ -211,32 +211,6 @@ def test_the_summary_of_a_failed_or_odd_call_is_safe():
 		"x", {"filters": [[f"f{i}", "=", 1] for i in range(30)]}, {"doctype": "T", "rows": []}
 	)
 	assert len(capped["filter_fields"].split(", ")) == tools.MAX_FILTERS
-
-
-def test_the_retention_is_a_sane_number_of_days_and_the_job_deletes_by_it(monkeypatch):
-	assert retention.retention_days(30) == 30 and retention.retention_days("7") == 7
-	for bad in (None, "", 0, -5, "abc", 10_000, 3.5e9, []):
-		assert retention.retention_days(bad) == config.LOG_RETENTION_DAYS, bad
-	import sys
-	import types
-
-	store = FakeStore()
-	store.retention_days = 15
-	module = types.ModuleType("foss_agent_access.store")
-	module.FrappeStore = lambda: store
-	monkeypatch.setitem(sys.modules, "foss_agent_access.store", module)
-	retention.clean()
-	assert store.deleted_before == 15
-	store.retention_days = None
-	retention.clean()
-	assert store.deleted_before == 90
-
-
-def test_the_retention_setting_is_checked_when_saved():
-	for good in (None, "", 1, 90, "30", 3650):
-		assert retention.setting_problem(good) is None, good
-	for bad in (0, -1, 3651, 7000, "abc", "0", 1.5e9, []):
-		assert retention.setting_problem(bad), bad
 
 
 def test_the_site_wide_guest_bucket_is_per_route_and_the_counters_keep_their_expiry():

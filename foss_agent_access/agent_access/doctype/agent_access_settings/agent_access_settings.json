@@ -4,25 +4,17 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
-  "enabled",
-  "public_address",
+  "disabled",
   "connect_roles",
-  "rules",
-  "log_retention_days"
+  "rules"
  ],
  "fields": [
   {
-   "fieldname": "enabled",
+   "fieldname": "disabled",
    "fieldtype": "Check",
-   "label": "Enabled",
+   "label": "Disabled",
    "default": "0",
-   "description": "While off, nothing is exposed: the metadata, authorization, token and MCP routes answer 403. Switching off by saving this form revokes every grant. Browser-based assistants may call the metadata, token and MCP routes from the https origins of the redirect addresses registered for the known assistants and the added clients."
-  },
-  {
-   "fieldname": "public_address",
-   "fieldtype": "Data",
-   "label": "Public address",
-   "description": "The https address of this site that assistants use, for example https://erp.example.com. It is the issuer and the base of the MCP URL."
+   "description": "An emergency switch. While on, every connection is ended and the assistant routes answer 403. Assistants need the site to be served over https; its address is the one Frappe uses for links."
   },
   {
    "fieldname": "connect_roles",
@@ -37,17 +29,10 @@
    "label": "What assistants may open",
    "options": "Agent Access Rule",
    "description": "By role and document type: read, and drafts for submittable types. Nothing is open unless a rule allows it. Some types are never open."
-  },
-  {
-   "fieldname": "log_retention_days",
-   "fieldtype": "Int",
-   "label": "Keep the activity log for (days)",
-   "default": "90",
-   "description": "Log rows older than this are deleted every day. The log keeps no arguments and no results."
   }
  ],
  "links": [],
- "modified": "2026-12-11 12:00:00.000000",
+ "modified": "2026-12-13 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "Agent Access",
  "name": "Agent Access Settings",

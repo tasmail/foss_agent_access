@@ -57,16 +57,16 @@ def test_the_tables_hold_hashes_and_no_plain_token_field():
 	assert not {"access_token", "refresh_token", "code", "token", "client_secret"} & fields
 
 
-def test_the_settings_are_a_single_switch_off_by_default():
+def test_the_settings_are_a_single_with_an_emergency_switch_off_by_default():
 	doc = load("agent_access_settings")
 	assert doc["issingle"] == 1
 	fields = {f["fieldname"]: f for f in doc["fields"]}
-	assert set(fields) == {"enabled", "public_address", "connect_roles", "rules", "log_retention_days"}
+	assert set(fields) == {"disabled", "connect_roles", "rules"}
 	assert (
 		fields["connect_roles"]["options"] == "Agent Access Role"
 		and fields["rules"]["options"] == "Agent Access Rule"
 	)
-	assert fields["enabled"]["fieldtype"] == "Check" and fields["enabled"]["default"] == "0"
+	assert fields["disabled"]["fieldtype"] == "Check" and fields["disabled"]["default"] == "0"
 
 
 def test_the_client_has_one_row_per_redirect_uri_and_a_loopback_flag():
@@ -124,13 +124,6 @@ def test_the_log_has_no_field_for_arguments_or_results_and_cannot_be_edited():
 	assert all(f["read_only"] == 1 for f in doc["fields"])
 	for permission in doc["permissions"]:
 		assert not (set(permission) & {"create", "write", "submit", "import", "share"})
-
-
-def test_the_retention_setting_defaults_to_90_days():
-	fields = {f["fieldname"]: f for f in load("agent_access_settings")["fields"]}
-	assert (
-		fields["log_retention_days"]["fieldtype"] == "Int" and fields["log_retention_days"]["default"] == "90"
-	)
 
 
 def test_the_log_user_is_plain_text_so_that_a_user_can_be_deleted_before_the_rows_expire():

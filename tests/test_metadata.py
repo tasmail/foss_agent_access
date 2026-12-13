@@ -52,10 +52,12 @@ def test_the_issuer_is_the_origin_the_metadata_url_is_built_from():
 		("https://erp.example.com", "https://erp.example.com"),
 		("  https://ERP.Example.com/ ", "https://erp.example.com"),
 		("https://erp.example.com:8443", "https://erp.example.com:8443"),
+		("https://erp.example.com:443", "https://erp.example.com"),
+		("https://[::1]:8443", "https://[::1]:8443"),
 	],
 )
-def test_public_address_is_normalised(value, expected):
-	assert metadata.normalize_public_address(value) == expected
+def test_the_site_address_is_normalised(value, expected):
+	assert metadata.site_address(value) == expected
 
 
 @pytest.mark.parametrize(
@@ -65,38 +67,28 @@ def test_public_address_is_normalised(value, expected):
 		None,
 		"http://erp.example.com",
 		"erp.example.com",
-		"https://erp.example.com/path",
-		"https://erp.example.com/?a=1",
-		"https://erp.example.com?",
-		"https://erp.example.com#",
-		"https://erp.example.com/#x",
 		"https://user@erp.example.com",
 		"https://erp.example.com:99999",
 		"https://[::1",
-		"https://erp.example.com:443",
-		"https://erp.example.com:0",
-		"https://erp.example.com.",
-		"https://erp.example.com.:8443",
-		"https://\u00e9rp.example.com",
-		"https://erp.example.com:abc",
 		"https:///x",
 	],
 )
-def test_public_address_must_be_a_plain_https_origin(value):
-	with pytest.raises(ValueError):
-		metadata.normalize_public_address(value)
+def test_a_site_that_is_not_on_https_has_no_address(value):
+	assert metadata.site_address(value) is None
 
 
-def test_the_module_is_inert_unless_switched_on_with_a_valid_address():
-	assert metadata.active_address(Settings(True, BASE)) == BASE
-	assert metadata.active_address(Settings(False, BASE)) is None
-	assert metadata.active_address(Settings(True, "")) is None
-	assert metadata.active_address(Settings(True, "http://erp.example.com")) is None
+def test_the_module_is_inert_when_disabled_or_not_on_https_and_says_why():
+	assert metadata.active_address(Settings(False, BASE)) == BASE
+	assert metadata.active_address(Settings(True, BASE)) is None
+	assert metadata.active_address(Settings(False, "http://erp.example.com")) is None
+	assert "switched off" in json.loads(metadata.off_reply(Settings(True, BASE)).body)["error_description"]
+	hint = json.loads(metadata.off_reply(Settings(False, "http://erp.example.com")).body)["error_description"]
+	assert "https" in hint and "http://erp.example.com" in hint
 
 
 @pytest.mark.parametrize("kind", ["resource", "server"])
 def test_metadata_routes_answer_403_while_off(kind):
-	for settings in (Settings(False, BASE), Settings(True, ""), Settings()):
+	for settings in (Settings(True, BASE), Settings(False, "http://erp.example.com"), Settings()):
 		reply = metadata.document_reply(kind, settings)
 		assert reply.status == 403
 		assert reply.headers["Cache-Control"] == "no-store"
@@ -104,10 +96,10 @@ def test_metadata_routes_answer_403_while_off(kind):
 
 
 def test_metadata_routes_answer_json_while_on():
-	reply = metadata.document_reply("resource", Settings(True, BASE))
+	reply = metadata.document_reply("resource", Settings(False, BASE))
 	assert reply.status == 200 and reply.content_type == "application/json"
 	assert json.loads(reply.body)["resource"].endswith("/foss_agent_access.mcp.handle")
-	assert json.loads(metadata.document_reply("server", Settings(True, BASE)).body)["issuer"] == BASE
+	assert json.loads(metadata.document_reply("server", Settings(False, BASE)).body)["issuer"] == BASE
 
 
 def test_the_401_challenge_points_at_the_resource_metadata():
@@ -123,18 +115,3 @@ def test_the_401_challenge_points_at_the_resource_metadata():
 	assert reply.headers["WWW-Authenticate"].startswith("Bearer resource_metadata=")
 	assert reply.headers["Cache-Control"] == "no-store" and reply.headers["Pragma"] == "no-cache"
 	assert json.loads(metadata.unauthorized(BASE, True).body)["error"] == "invalid_token"
-
-
-def test_a_non_default_port_is_kept_and_the_switch_off_is_detected():
-	assert metadata.normalize_public_address("https://erp.example.com:444") == "https://erp.example.com:444"
-	assert (
-		metadata.switched_off(1, 0)
-		and metadata.switched_off(True, False)
-		and metadata.switched_off("1", None)
-	)
-	assert (
-		not metadata.switched_off(0, 0)
-		and not metadata.switched_off(None, 0)
-		and not metadata.switched_off(1, 1)
-	)
-	assert not metadata.switched_off(0, 1)

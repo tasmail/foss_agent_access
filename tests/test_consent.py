@@ -110,7 +110,7 @@ def test_nothing_is_decided_while_off_or_after_the_client_is_gone():
 	reply = decide(store, consent.request_id)
 	assert reply.status == 400 and not store.codes
 	consent, store, _ = start()
-	store.settings = type(store.settings)(False, "https://erp.example.com")
+	store.settings = type(store.settings)(True, "https://erp.example.com")
 	assert decide(store, consent.request_id).status == 403
 
 

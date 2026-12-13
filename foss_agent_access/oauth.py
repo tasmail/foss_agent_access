@@ -4,7 +4,7 @@ All of it takes the request as plain dicts (`name -> list of values`) and a `sto
 without Frappe. Rules that every function keeps:
 
 - a parameter given twice, or an absurdly long one, is `invalid_request`; nothing here raises on odd input;
-- while the module is off every route answers 403;
+- while the module is off (or the site is not on https) every route answers 403 with the reason;
 - an error before the redirect URI is trusted is a plain 400 (never a redirect to an unchecked address); after that every
   error redirects with `state` and `iss` (RFC 9207);
 - a failed redemption of a code burns it, and any use of a refresh token that is not the current one revokes the grant;
@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 
 from foss_agent_access import config, limits, tokens
 from foss_agent_access.clients import Client, find_client, redirect_allowed
-from foss_agent_access.metadata import active_address, resource_url
+from foss_agent_access.metadata import active_address, off_reply, resource_url
 from foss_agent_access.reply import NO_STORE, Reply, add_query, forbidden, json_reply, redirect
 
 MAX_PARAM = 4096
@@ -99,9 +99,10 @@ def retire(existing, old_hash):
 def begin_authorization(params, user, store, now=None, ip=""):
 	"""Validate an authorization request. Returns a `Reply` (an error or a redirect), `NeedLogin` or `Consent`."""
 	now = time.time() if now is None else now
-	base = active_address(store.get_settings())
+	settings = store.get_settings()
+	base = active_address(settings)
 	if base is None:
-		return forbidden()
+		return off_reply(settings)
 	flat = _flatten(params)
 	if flat is None or len(flat.get("state", "")) > MAX_STATE:
 		return error("invalid_request", "A parameter is repeated, not text, or too long")
@@ -158,10 +159,13 @@ def begin_authorization(params, user, store, now=None, ip=""):
 def decide(form, user, store, now=None):
 	"""Handle the consent POST: a code for "approve", `access_denied` for "deny". Only for a session user."""
 	now = time.time() if now is None else now
-	base = active_address(store.get_settings())
-	flat = _flatten(form)
-	if base is None or user in (None, "", "Guest"):
+	settings = store.get_settings()
+	base = active_address(settings)
+	if base is None:
+		return off_reply(settings)
+	if user in (None, "", "Guest"):
 		return forbidden()
+	flat = _flatten(form)
 	if flat is None or flat.get("decision") not in ("approve", "deny"):
 		return error("invalid_request", "Malformed consent request")
 	request_id = flat.get("request_id", "")
@@ -228,9 +232,10 @@ def _token_reply(access, refresh, scope):
 def token(form, store, now=None, ip=""):
 	"""The token endpoint: `authorization_code` and `refresh_token`, public clients only (no client secret exists)."""
 	now = time.time() if now is None else now
-	base = active_address(store.get_settings())
+	settings = store.get_settings()
+	base = active_address(settings)
 	if base is None:
-		return forbidden()
+		return off_reply(settings)
 	flat = _flatten(form)
 	if flat is None:
 		return error("invalid_request", "A parameter is repeated, not text, or too long")
@@ -344,8 +349,9 @@ def _refresh(flat, client, base, store, now):
 
 def revoke(form, store, ip=""):
 	"""RFC 7009: whoever holds a token of a grant can end it; the answer is 200 whatever the token was."""
-	if active_address(store.get_settings()) is None:
-		return forbidden()
+	settings = store.get_settings()
+	if active_address(settings) is None:
+		return off_reply(settings)
 	flat = _flatten(form)
 	presented = (flat or {}).get("token")
 	if (tokens.parse(presented, tokens.ACCESS) or tokens.parse(presented, tokens.REFRESH)) and (

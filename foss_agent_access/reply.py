@@ -32,8 +32,11 @@ def json_reply(data, status=200, no_store=False, headers=None):
 	return reply
 
 
-def forbidden():
-	return json_reply({"error": "access_denied"}, 403, no_store=True)
+def forbidden(description=None):
+	body = {"error": "access_denied"}
+	if description:
+		body["error_description"] = description
+	return json_reply(body, 403, no_store=True)
 
 
 def redirect(url, status=303):

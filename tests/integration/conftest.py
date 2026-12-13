@@ -11,6 +11,7 @@ import pytest
 
 SITE = os.environ.get("FAA_SITE", "test_site")
 SITES_PATH = os.environ.get("FAA_SITES_PATH", ".")
+PUBLIC = "https://erp.example.com"
 
 ROLES = ("Faa User", "Faa Owner", "Faa Manager")
 USERS = {
@@ -25,6 +26,9 @@ USERS = {
 def connect():
 	frappe.init(site=SITE, sites_path=SITES_PATH)
 	frappe.connect()
+	# The address `get_url()` gives, as on a production site served over https: the issuer of the tests.
+	frappe.local.conf.host_name = PUBLIC
+	frappe.local.conf.restart_supervisor_on_update = 1
 
 
 def build_world():

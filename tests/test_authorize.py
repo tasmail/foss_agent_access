@@ -75,13 +75,13 @@ def test_a_guest_is_sent_to_log_in_only_after_the_request_is_valid():
 
 
 def test_everything_is_403_while_the_module_is_off():
-	for enabled, address in (
-		(False, "https://erp.example.com"),
-		(True, ""),
-		(True, "http://erp.example.com"),
+	for disabled, address in (
+		(True, "https://erp.example.com"),
+		(False, ""),
+		(False, "http://erp.example.com"),
 	):
 		store = make_store()
-		store.settings = type(store.settings)(enabled, address)
+		store.settings = type(store.settings)(disabled, address)
 		reply, _ = begin(store)
 		assert reply.status == 403
 

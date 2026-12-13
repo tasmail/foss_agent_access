@@ -11,13 +11,7 @@ then rolled back so that the caller's next statement sees the winner's row.
 
 import frappe
 
-from foss_agent_access.config import (
-	LOG_DELETE_BATCH,
-	LOG_DELETE_BATCHES,
-	RETIRED_ENTRY,
-	RETIRED_KEEP,
-	Settings,
-)
+from foss_agent_access.config import RETIRED_ENTRY, RETIRED_KEEP, Settings
 from foss_agent_access.policy import Policy, may_connect
 
 GRANT = "Agent Access Grant"
@@ -59,10 +53,7 @@ GRANT_FIELDS = [
 
 class FrappeStore:
 	def get_settings(self):
-		enabled, address = (
-			frappe.db.get_single_value(SETTINGS, field) for field in ("enabled", "public_address")
-		)
-		return Settings(bool(enabled), address or "")
+		return Settings(bool(frappe.db.get_single_value(SETTINGS, "disabled")), frappe.utils.get_url())
 
 	def get_admin_client(self, client_id):
 		row = frappe.db.get_value(
@@ -209,20 +200,6 @@ class FrappeStore:
 
 	def add_log(self, entry):
 		frappe.get_doc({"doctype": LOG, **entry}).insert(ignore_permissions=True)
-
-	def get_retention_days(self):
-		return frappe.db.get_single_value(SETTINGS, "log_retention_days")
-
-	def delete_logs_older_than(self, days):
-		"""Delete in batches of a few thousand, committing between them, so that one run never holds a long transaction;
-		a run is capped, the next day's run continues."""
-		cutoff = frappe.utils.add_days(frappe.utils.now_datetime(), -days)
-		for _ in range(LOG_DELETE_BATCHES):
-			frappe.db.sql(f"delete from `tab{LOG}` where creation < %s limit {int(LOG_DELETE_BATCH)}", cutoff)
-			deleted = frappe.db._cursor.rowcount
-			frappe.db.commit()
-			if deleted < LOG_DELETE_BATCH:
-				break
 
 	def full_name(self, user):
 		return frappe.utils.get_fullname(user)
