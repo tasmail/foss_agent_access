@@ -1,7 +1,6 @@
 """The MCP endpoint's protocol: Streamable HTTP with JSON responses, JSON-RPC 2.0, tools only.
 
-Two protocol revisions are served, as Frappe v16's own MCP endpoint does: 2025-11-25 (a legacy `initialize` handshake) and
-2026-07-28 (no handshake, `server/discover`, request metadata headers and `_meta`). There is no session, no GET stream, no
+The tools-only surface is the same in every revision served: 2025-06-18 and 2025-11-25 (an `initialize` handshake) and 2026-07-28 (no handshake, `server/discover`, request metadata headers and `_meta`). There is no session, no GET stream, no
 SSE and no batch. Authentication has already happened (`auth.py`); this module checks the origin and the request, and runs
 the tool as the grant's user through the backend. Whatever goes wrong becomes a JSON-RPC error or a failed tool
 result, never an unhandled exception.
@@ -17,8 +16,11 @@ from foss_agent_access import __version__, audit, config, limits, tools
 from foss_agent_access.reply import NO_STORE, Reply, json_reply
 
 LATEST = "2026-07-28"
-LEGACY = "2025-11-25"
-SUPPORTED = (LATEST, LEGACY)
+LEGACY = (
+	"2025-11-25"  # the newest revision with a handshake; a request without a version header is treated as one
+)
+HANDSHAKE_VERSIONS = (LEGACY, "2025-06-18")
+SUPPORTED = (LATEST, *HANDSHAKE_VERSIONS)
 META_VERSION = "io.modelcontextprotocol/protocolVersion"
 META_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
 META_CLIENT = "io.modelcontextprotocol/clientInfo"
@@ -61,7 +63,6 @@ class McpContext:
 	base: str
 	grant: dict
 	backend: object
-	allowed_origins: object  # a callable returning a set, asked only when an Origin header is present
 	counter: object = None  # `incr(key, amount, ttl)`: see `limits.py`
 	log: object = None  # called with a log row
 	ip: str = ""
@@ -92,7 +93,7 @@ def _envelope(request_id, result, version):
 
 def _error_reply(state, error):
 	body = {"jsonrpc": "2.0", "error": {"code": error.code, "message": str(error)}}
-	if state.id is not None or state.version == LEGACY:
+	if state.id is not None or state.version != LATEST:
 		body["id"] = state.id
 	if error.data is not None:
 		body["error"]["data"] = error.data
@@ -145,8 +146,9 @@ def _serve(request, context, state):
 
 
 def _check_origin(request, context):
+	"""A browser request must come from the site itself (no CORS: assistants call from their servers or apps)."""
 	origin = request.headers.get("Origin")
-	if origin and origin != context.base and origin not in context.allowed_origins():
+	if origin and origin != context.base:
 		raise McpError(INVALID_REQUEST, "The request origin is not allowed", 403)
 
 
@@ -224,66 +226,42 @@ def _identity(value):
 
 
 def _call_tool(context, name, arguments):
-	"""Run a tool inside the limits and write its log row; the cheap limiter runs before anything is looked up."""
-	started, now = time.monotonic(), time.time()
-	grant, counter = context.grant, context.counter
+	"""Run a tool inside the call limit and write its log row; the cheap limiter runs before anything is looked up."""
+	started = time.monotonic()
 	try:
-		limits.check_call(counter, grant, now)
-		if name in tools.DRAFT_TOOLS:
-			limits.check_draft(counter, grant, now)
+		limits.check_call(context.counter, context.grant, time.time())
 	except limits.Limited as error:
-		if limits.once_per_window(counter, "limitedlog", grant, now):
-			_log(context, name, tools.summary(name, arguments, None), "limited", started)
 		raise McpError(
 			INVALID_REQUEST, "Too many requests", 429, headers={"Retry-After": str(error.retry_after)}
 		) from None
-	if limits.rows_left(counter, grant, now) <= 0 and name not in tools.DRAFT_TOOLS:
-		if limits.once_per_window(counter, "limitedlog", grant, now):
-			_log(context, name, tools.summary(name, arguments, None), "limited", started)
-		return {
-			"content": [{"type": "text", "text": "The daily limit of rows for this connection is reached"}],
-			"isError": True,
-		}
-	key = arguments.get("request_key") if isinstance(arguments, dict) and name in tools.DRAFT_TOOLS else None
-	if isinstance(key, str) and key and limits.seen_key(counter, grant, key, now):
-		return {
-			"content": [
-				{
-					"type": "text",
-					"text": "A draft with this request_key was already made in the last 10 minutes",
-				}
-			],
-			"isError": True,
-		}
 	try:
 		result, summary = tools.run(context.backend, name, arguments)
 	except Exception:  # noqa: BLE001 - logged as an error, then answered like any failed tool
-		if isinstance(key, str) and key:
-			limits.release_key(counter, grant, key)
 		_log(context, name, tools.summary(name, arguments, None), "error", started)
 		return {"content": [{"type": "text", "text": "The request could not be completed"}], "isError": True}
-	if isinstance(key, str) and key and result["isError"]:
-		limits.release_key(counter, grant, key)
-	if not result["isError"]:
-		limits.add_rows(counter, grant, summary["row_count"], now)
 	_log(context, name, summary, "error" if result["isError"] else "ok", started)
 	return result
 
 
 def _log(context, name, summary, outcome, started):
-	context.log(audit.entry(context.grant, name, summary, outcome, started, time.monotonic(), context.ip))
+	"""Write the log row; a failing write never fails the call (a draft is already made and stays)."""
+	try:
+		context.log(audit.entry(context.grant, name, summary, outcome, started, time.monotonic(), context.ip))
+	except Exception:  # noqa: BLE001, S110 - the call's answer matters more than its log row
+		pass
 
 
 def _dispatch(method, params, version, context):
-	if method == "initialize" and version == LEGACY:
+	if method == "initialize" and version != LATEST:
 		if (
 			not isinstance(params.get("protocolVersion"), str)
 			or not isinstance(params.get("capabilities"), dict)
 			or not _identity(params.get("clientInfo"))
 		):
 			raise McpError(INVALID_PARAMS, "initialize requires protocolVersion, capabilities and clientInfo")
+		requested = params["protocolVersion"]
 		return {
-			"protocolVersion": LEGACY,
+			"protocolVersion": requested if requested in HANDSHAKE_VERSIONS else LEGACY,
 			"capabilities": capabilities(),
 			"serverInfo": SERVER_INFO,
 			"instructions": INSTRUCTIONS,

@@ -17,10 +17,10 @@ import time
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
-from foss_agent_access import config, limits, tokens
+from foss_agent_access import config, tokens
 from foss_agent_access.clients import Client, find_client, redirect_allowed
 from foss_agent_access.metadata import active_address, off_reply, resource_url
-from foss_agent_access.reply import NO_STORE, Reply, add_query, forbidden, json_reply, redirect
+from foss_agent_access.reply import add_query, forbidden, json_reply, redirect
 
 MAX_PARAM = 4096
 MAX_STATE = 1024
@@ -40,17 +40,6 @@ class Consent:
 	client: Client
 	redirect_uri: str
 	user: str
-
-
-def too_many(wait, page=False):
-	"""A 429 with the real number of seconds to wait; for a person in a browser (the authorize route) a small page."""
-	if page:
-		body = f"<!doctype html><title>Too many requests</title><p>Too many requests. Try again in {int(wait)} seconds.</p>"
-		reply = Reply(429, body, {**NO_STORE}, "text/html")
-	else:
-		reply = error("temporarily_unavailable", f"Too many requests; try again in {int(wait)} seconds", 429)
-	reply.headers["Retry-After"] = str(int(wait))
-	return reply
 
 
 def error(code, description, status=400):
@@ -96,9 +85,8 @@ def retire(existing, old_hash):
 # --- authorize and consent ---------------------------------------------------------------------------------------
 
 
-def begin_authorization(params, user, store, now=None, ip=""):
+def begin_authorization(params, user, store, now=None):
 	"""Validate an authorization request. Returns a plain error `Reply`, `NeedLogin` or `Consent`."""
-	now = time.time() if now is None else now
 	settings = store.get_settings()
 	base = active_address(settings)
 	if base is None:
@@ -112,15 +100,13 @@ def begin_authorization(params, user, store, now=None, ip=""):
 	redirect_uri = flat.get("redirect_uri")
 	if redirect_uri is None or not redirect_allowed(client, redirect_uri):
 		return error("invalid_request", "The redirect_uri is missing or not registered for this client")
-	wait = limits.guest_wait(store, "authorize", now, ip)
-	if wait:
-		return too_many(wait, page=True)
 	state = flat.get("state")
 	if flat.get("response_type") != "code":
 		return error("unsupported_response_type", "Only the code response type is supported")
 	if flat.get("code_challenge_method") != "S256" or not tokens.valid_pkce_value(flat.get("code_challenge")):
 		return error("invalid_request", "PKCE with S256 and a 43 to 128 character code_challenge is required")
-	if flat.get("resource") != resource_url(base):
+	resource = flat.get("resource", resource_url(base))  # RFC 8707: a client may leave it out
+	if resource != resource_url(base):
 		return error("invalid_target", "The resource must be the MCP URL of this server")
 	if user not in (None, "", "Guest") and not store.user_allowed(user):
 		return error("access_denied", "Your account is not allowed to connect an assistant", 403)
@@ -139,7 +125,7 @@ def begin_authorization(params, user, store, now=None, ip=""):
 			"redirect_uri": redirect_uri,
 			"state": state,
 			"code_challenge": flat["code_challenge"],
-			"resource": flat["resource"],
+			"resource": resource,
 			"scope": config.SCOPE,
 		},
 		config.CONSENT_TTL,
@@ -220,7 +206,7 @@ def _token_reply(access, refresh, scope):
 	)
 
 
-def token(form, store, now=None, ip=""):
+def token(form, store, now=None):
 	"""The token endpoint: `authorization_code` and `refresh_token`, public clients only (no client secret exists)."""
 	now = time.time() if now is None else now
 	settings = store.get_settings()
@@ -238,10 +224,6 @@ def token(form, store, now=None, ip=""):
 	client = find_client(flat.get("client_id"), store)
 	if client is None:
 		return error("invalid_request", "The client_id is missing or unknown")
-	refresh_shaped = grant_type == "refresh_token" and tokens.parse(flat.get("refresh_token"), tokens.REFRESH)
-	wait = limits.guest_wait(store, "refresh" if refresh_shaped else "token", now, ip)
-	if wait:
-		return too_many(wait)
 	if grant_type == "authorization_code":
 		return _redeem_code(flat, client, base, store, now)
 	return _refresh(flat, client, base, store, now)
@@ -338,17 +320,13 @@ def _refresh(flat, client, base, store, now):
 # --- revoke and the check of an access token -------------------------------------------------------------------
 
 
-def revoke(form, store, ip=""):
+def revoke(form, store):
 	"""RFC 7009: whoever holds a token of a grant can end it; the answer is 200 whatever the token was."""
 	settings = store.get_settings()
 	if active_address(settings) is None:
 		return off_reply(settings)
 	flat = _flatten(form)
 	presented = (flat or {}).get("token")
-	if (tokens.parse(presented, tokens.ACCESS) or tokens.parse(presented, tokens.REFRESH)) and (
-		wait := limits.guest_wait(store, "revoke", time.time(), ip)
-	):
-		return too_many(wait)
 	for kind, hash_field in ((tokens.ACCESS, "access_token_hash"), (tokens.REFRESH, "refresh_token_hash")):
 		ident = tokens.parse(presented, kind)
 		grant = store.get_grant(ident) if ident else None

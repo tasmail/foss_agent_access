@@ -163,17 +163,6 @@ def test_a_loopback_redirect_matches_with_any_port_and_nothing_else():
 		assert not clients.redirect_allowed(LOOP, bad), bad
 
 
-def test_origins_are_the_https_origins_of_registered_uris():
-	store = FakeStore()
-	store.add_client("aac_a", "A", ["https://Bot.Example:8443/cb", "http://127.0.0.1/cb"])
-	store.add_client("aac_b", "B", ["https://Default.Example:443/cb", "https://[::1]:9/cb"])
-	assert clients.origins(store) == {
-		"https://bot.example:8443",
-		"https://default.example",
-		"https://[::1]:9",
-	}
-
-
 def test_client_ids_are_random_and_prefixed():
 	ids = {clients.new_client_id() for _ in range(50)}
 	assert len(ids) == 50 and all(i.startswith("aac_") and len(i) > 20 for i in ids)

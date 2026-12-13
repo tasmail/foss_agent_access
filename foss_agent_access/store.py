@@ -92,13 +92,6 @@ class FrappeStore:
 			},
 		)
 
-	def client_redirect_uris(self):
-		return [
-			uri
-			for text in frappe.db.sql_list(f"select redirect_uris from `tab{CLIENT}`")
-			for uri in (text or "").split("\n")
-		]
-
 	# --- the consent request waiting for the user: cache only, it lives 10 minutes ---
 
 	def put_pending(self, request_id, data, ttl):

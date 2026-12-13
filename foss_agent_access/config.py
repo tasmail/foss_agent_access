@@ -36,19 +36,6 @@ CONNECTIONS_PAGE = "/assistant-connections"
 WELL_KNOWN_PRM = "/.well-known/oauth-protected-resource"
 WELL_KNOWN_ASM = "/.well-known/oauth-authorization-server"
 
-# The routes a browser-based assistant may call (see `cors.py`): the metadata (also at the well-known paths, which the MCP
-# path may follow, RFC 9728), the token and revoke routes and the MCP endpoint. Exactly these, nothing else.
-CORS_PATHS = (
-	PRM_PATH,
-	ASM_PATH,
-	TOKEN_PATH,
-	REVOKE_PATH,
-	MCP_PATH,
-	WELL_KNOWN_PRM,
-	WELL_KNOWN_PRM + MCP_PATH,
-	WELL_KNOWN_ASM,
-)
-
 # One scope: what the user may read, and drafts the user then submits in Desk. A requested scope is ignored (RFC 6749 3.3).
 SCOPE = "agent"
 
@@ -57,18 +44,12 @@ ACCESS_TTL = 60 * 60
 REFRESH_TTL = 30 * 24 * 60 * 60
 REFRESH_IDLE = 7 * 24 * 60 * 60
 CONSENT_TTL = 10 * 60
-# Limits (plan 6.4, D12): tool calls a minute per user and assistant, returned rows a day per grant (a call that starts
-# under the limit may overshoot it by up to one result, 50 rows), and requests a minute per guest route: per address and,
-# higher, for the whole site. A refresh with a well-formed token has a bucket of its own, so anonymous traffic cannot starve it.
+# Limits (plan 6.4, D12): tool calls a minute per user and assistant, and requests a minute per address on a guest route.
 CALLS_PER_MINUTE = 60
-ROWS_PER_DAY = 5000
-GUEST_PER_MINUTE = 600
 GUEST_PER_IP_PER_MINUTE = 30
-DRAFTS_PER_HOUR = 30
 # Dynamic registration: per address an hour, and at most this many clients on a site (an administrator deletes old ones).
 REGISTER_PER_HOUR = 20
 MAX_CLIENTS = 10_000
-DRAFT_KEY_TTL = 600
 
 # Used refresh hashes remembered per grant for reuse detection (64 hex characters and a newline each). An older one is
 # still refused, because only the current hash is accepted; it just no longer revokes the grant.
