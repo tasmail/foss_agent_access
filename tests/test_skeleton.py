@@ -54,6 +54,7 @@ def test_the_module_in_modules_txt_has_its_folder():
 	assert modules == ["Agent Access"]
 	assert (PACKAGE / "agent_access" / "__init__.py").is_file()
 	assert (PACKAGE / "patches.txt").read_text().split() == [
+		"[pre_model_sync]",
 		"[post_model_sync]",
 		"foss_agent_access.patches.drop_removed_doctypes",
 	]
