@@ -12,6 +12,7 @@ from tests.integration.conftest import connect
 from tests.integration.helpers import PUBLIC, email, enable_module
 
 REDIRECT = "https://assistant.example/callback"
+OLD_DOCTYPES = ("Agent Access Rule", "Agent Access Role")
 RESOURCE = PUBLIC + "/api/method/foss_agent_access.mcp.handle"
 DOCTYPES = (
 	"Agent Access Settings",
@@ -173,12 +174,44 @@ def test_switching_the_module_off_revokes_every_grant_and_drops_the_codes(client
 	enable_module()
 
 
-def test_the_document_types_were_imported_and_the_patch_is_safe_when_nothing_is_left_to_remove():
+def old_doctype(name, **extra):
+	if not frappe.db.exists("DocType", name):
+		frappe.get_doc(
+			{
+				"doctype": "DocType",
+				"name": name,
+				"module": "Desk",
+				"custom": 1,
+				"fields": [{"fieldname": "note", "fieldtype": "Data", "label": "Note"}],
+				"permissions": [{"role": "System Manager", "read": 1}],
+				**extra,
+			}
+		).insert()
+
+
+def test_the_patch_removes_the_old_schema_and_keeps_the_connections(client):
 	from foss_agent_access.patches import drop_removed_doctypes
 
+	for name in OLD_DOCTYPES:
+		old_doctype(name)
+	for field, value in (("enabled", "1"), ("public_address", "https://old.example")):
+		frappe.db.sql(
+			"insert into `tabSingles` (doctype, field, value) values ('Agent Access Settings', %s, %s)",
+			(field, value),
+		)
+	data = __import__("json").loads(oauth.token(token_form(client, *make_code(client)), FrappeStore()).body)
+	frappe.db.commit()
 	drop_removed_doctypes.execute()
-	drop_removed_doctypes.execute()
-	assert not frappe.db.exists("DocType", "Agent Access Rule")
+	drop_removed_doctypes.execute()  # a second run finds nothing to do
+	frappe.db.commit()
+	assert not [name for name in OLD_DOCTYPES if frappe.db.exists("DocType", name)]
+	assert not frappe.db.sql(
+		"select field from `tabSingles` where doctype='Agent Access Settings' and field in ('enabled', 'public_address')"
+	)
+	assert oauth.authenticate(data["access_token"], FrappeStore(), PUBLIC)
+
+
+def test_the_document_types_were_imported():
 	for name in DOCTYPES:
 		assert frappe.db.exists("DocType", name), name
 	assert frappe.db.has_column("Agent Access Grant", "refresh_token_hash")

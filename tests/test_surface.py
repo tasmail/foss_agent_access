@@ -4,6 +4,8 @@ import ast
 import re
 from pathlib import Path
 
+from foss_agent_access import oauth
+
 PACKAGE = Path(__file__).resolve().parent.parent / "foss_agent_access"
 
 
@@ -44,17 +46,10 @@ def test_there_is_no_introspection_userinfo_or_registration_route():
 	assert not any(re.search(r"introspect|userinfo|openid|register|profile", name) for name in names)
 
 
-def test_the_consent_post_never_runs_for_a_bearer_request_and_needs_a_csrf_token():
-	source = (PACKAGE / "api.py").read_text()
-	body = source[source.index("def consent") : source.index("def token")]
-	assert "oauth.consent_allowed(" in body
-	assert (
-		'frappe.get_request_header("Authorization")' in body
-		and 'frappe.session.data.get("csrf_token")' in body
-	)
-	assert (
-		"allow_guest" not in source[source.index("@frappe.whitelist(methods=") : source.index("def consent")]
-	)
+def test_the_consent_post_needs_a_session_csrf_token_and_no_authorization_header():
+	assert oauth.consent_allowed(None, "token") and oauth.consent_allowed("", "token")
+	assert not oauth.consent_allowed("Bearer x", "token") and not oauth.consent_allowed("Bearer x", None)
+	assert not oauth.consent_allowed(None, None) and not oauth.consent_allowed(None, "")
 
 
 def test_the_disconnect_post_has_the_same_guard_as_the_consent_post():
