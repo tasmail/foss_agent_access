@@ -47,8 +47,8 @@ CORS_PATHS = (
 	WELL_KNOWN_ASM,
 )
 
-SCOPES = ("agent.read", "agent.draft")
-DEFAULT_SCOPE = "agent.read"
+# One scope: what the user may read, and drafts the user then submits in Desk. A requested scope is ignored (RFC 6749 3.3).
+SCOPE = "agent"
 
 CODE_TTL = 60
 ACCESS_TTL = 60 * 60

@@ -122,16 +122,16 @@ def _integer(args, name, default, low, high):
 	return value
 
 
-def _info(backend, doctype, access, mode="read"):
-	"""The readable description of a type, or the same error for a missing, unreadable, closed and unallowed type."""
+def _info(backend, doctype):
+	"""The readable description of a type, or the same error for a missing, unreadable and closed type."""
 	info = backend.doctype_info(doctype)
-	if info is None or policy.denial(info) or not access.allows(info["name"], mode):
+	if info is None or policy.denial(info):
 		raise ToolError(NOT_FOUND)
 	return info
 
 
 def _visible_fields(info):
-	return [f for f in info["fields"] if f["fieldtype"] not in policy.HIDDEN_FIELDTYPES]
+	return [f for f in info["fields"] if not policy.hidden(f)]
 
 
 def _selectable(info):
@@ -191,11 +191,9 @@ def _value(value):
 	return value
 
 
-def _row(row, hidden):
-	"""A flat row without secrets or internal keys and with long texts cut."""
-	return {
-		key: _value(value) for key, value in row.items() if not key.startswith("__") and key not in hidden
-	}
+def _row(row):
+	"""A flat row without internal keys and with long texts cut (its fields were checked when they were asked for)."""
+	return {key: _value(value) for key, value in row.items() if not key.startswith("__")}
 
 
 CHILD_STANDARD = ("name", "idx", "docstatus", "doctype", "parent", "parenttype", "parentfield")
@@ -204,13 +202,9 @@ TABLE_TYPES = ("Table", "Table MultiSelect")
 
 def _child_row(row, fields):
 	"""A child row with only the fields of its type that this user may read, as the backend reports them."""
-	allowed = {f["fieldname"] for f in fields if f["fieldtype"] not in policy.HIDDEN_FIELDTYPES}
+	allowed = {f["fieldname"] for f in fields if not policy.hidden(f)}
 	allowed.update(CHILD_STANDARD)
 	return {key: _value(value) for key, value in row.items() if key in allowed and not key.startswith("__")}
-
-
-def _hidden(info):
-	return {f["fieldname"] for f in info["fields"] if f["fieldtype"] == "Password"}
 
 
 def _size(data):
@@ -227,22 +221,22 @@ def _shrink(row):
 	}
 
 
-def search_doctypes(backend, args, access):
+def search_doctypes(backend, args):
 	args = _arguments(args, ("query", "limit"))
 	query = (_text(args, "query") or "").casefold()
 	limit = _integer(args, "limit", DEFAULT_ROWS, 1, MAX_ROWS)
 	found = [
 		{"name": d["name"], "module": d.get("module")}
 		for d in backend.list_doctypes()
-		if not policy.denial(d) and access.allows(d["name"], "read") and query in d["name"].casefold()
+		if not policy.denial(d) and query in d["name"].casefold()
 	]
 	found.sort(key=lambda d: d["name"])
 	return {"doctypes": found[:limit], "has_more": len(found) > limit}
 
 
-def get_doctype_schema(backend, args, access):
+def get_doctype_schema(backend, args):
 	args = _arguments(args, ("doctype",))
-	info = _info(backend, _text(args, "doctype", True), access)
+	info = _info(backend, _text(args, "doctype", True))
 	fields = [
 		{
 			key: field.get(key)
@@ -254,9 +248,9 @@ def get_doctype_schema(backend, args, access):
 	return {"doctype": info["name"], "fields": fields, "standard_fields": list(STANDARD_FIELDS)}
 
 
-def list_documents(backend, args, access):
+def list_documents(backend, args):
 	args = _arguments(args, ("doctype", "fields", "filters", "order_by", "limit", "start"))
-	info = _info(backend, _text(args, "doctype", True), access)
+	info = _info(backend, _text(args, "doctype", True))
 	selectable = _selectable(info)
 	fields = args.get("fields")
 	if fields is None:
@@ -274,10 +268,9 @@ def list_documents(backend, args, access):
 	start = _integer(args, "start", 0, 0, MAX_START)
 	rows = backend.get_list(info["name"], list(dict.fromkeys(fields)), filters, order_by, limit + 1, start)
 	has_more = len(rows) > limit
-	hidden = _hidden(info)
 	kept, size = [], 0
 	for row in rows[:limit]:
-		clean = _row(row, hidden)
+		clean = _row(row)
 		if not kept and _size(clean) > MAX_RESULT_BYTES:
 			clean = _shrink(clean)  # a result always holds the first row, cut if it must be
 		size += _size(clean)
@@ -291,17 +284,17 @@ def list_documents(backend, args, access):
 	return data
 
 
-def count_documents(backend, args, access):
+def count_documents(backend, args):
 	args = _arguments(args, ("doctype", "filters"))
-	info = _info(backend, _text(args, "doctype", True), access)
+	info = _info(backend, _text(args, "doctype", True))
 	filters = _clean_filters(args.get("filters"), _selectable(info))
 	rows = backend.get_list(info["name"], ["name"], filters, "creation asc", COUNT_CAP + 1, 0)
 	return {"doctype": info["name"], "count": min(len(rows), COUNT_CAP), "at_least": len(rows) > COUNT_CAP}
 
 
-def get_document(backend, args, access):
+def get_document(backend, args):
 	args = _arguments(args, ("doctype", "name"))
-	info = _info(backend, _text(args, "doctype", True), access)
+	info = _info(backend, _text(args, "doctype", True))
 	name = _text(args, "name", True, 140)
 	raw = backend.get_doc(info["name"], name)
 	# Frappe blanks the fields of a higher permission level instead of removing them: keep only the fields this user
@@ -367,7 +360,13 @@ DRAFT_SKIP = policy.NO_DRAFT_FIELDTYPES - {"Table"}
 
 def _draft_fields(fields):
 	"""The fields of a type a draft may set: writable for this user, not read-only, not secrets, files or layout."""
-	return {f["fieldname"]: f for f in fields if f.get("writable") and f["fieldtype"] not in DRAFT_SKIP}
+	return {
+		f["fieldname"]: f
+		for f in fields
+		if f.get("writable")
+		and f["fieldtype"] not in DRAFT_SKIP
+		and not policy.SECRET_NAME.search(f["fieldname"])
+	}
 
 
 def _links(fields, row, found):
@@ -400,9 +399,9 @@ def _draft_row(row, fields):
 	return clean
 
 
-def create_draft(backend, args, access):
+def create_draft(backend, args):
 	args = _arguments(args, ("doctype", "values", "request_key"))
-	info = _info(backend, _text(args, "doctype", True), access, "draft")
+	info = _info(backend, _text(args, "doctype", True))
 	problem = policy.draft_problem(info)
 	if problem:
 		raise ToolError(f"This type cannot be drafted: {problem}")
@@ -437,7 +436,7 @@ def create_draft(backend, args, access):
 		raise ToolError("The draft is empty or too large")
 	if links and not backend.links_readable(links):
 		raise ToolError(LINK_ERROR)
-	created = backend.create_draft(info["name"], clean, access.label)
+	created = backend.create_draft(info["name"], clean)
 	return {
 		"doctype": info["name"],
 		"name": created["name"],
@@ -456,13 +455,8 @@ HANDLERS = {
 }
 
 
-def definitions(scopes, can_draft=True):
-	"""The tools a grant with these scopes can use: drafting only with the draft scope and a draft rule for the user."""
-	return [
-		{"name": name, **DEFINITIONS[name]}
-		for name in HANDLERS
-		if name not in DRAFT_TOOLS or ("agent.draft" in scopes and can_draft)
-	]
+def definitions():
+	return [{"name": name, **DEFINITIONS[name]} for name in HANDLERS]
 
 
 EMPTY_SUMMARY = {"document_type": None, "record_name": None, "row_count": 0, "filter_fields": ""}
@@ -493,10 +487,10 @@ def summary(name, args, data):
 	}
 
 
-def run(backend, name, args, access):
+def run(backend, name, args):
 	"""Run a tool: the MCP tool result and the log summary. A `ToolError` is a failed result the assistant can read."""
 	try:
-		data = HANDLERS[name](backend, args, access)
+		data = HANDLERS[name](backend, args)
 	except ToolError as error:
 		return {"content": [{"type": "text", "text": str(error)}], "isError": True}, summary(name, args, None)
 	result = {
@@ -506,5 +500,5 @@ def run(backend, name, args, access):
 	return result, summary(name, args, data)
 
 
-def call(backend, name, args, access):
-	return run(backend, name, args, access)[0]
+def call(backend, name, args):
+	return run(backend, name, args)[0]

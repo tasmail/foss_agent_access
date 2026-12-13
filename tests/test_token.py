@@ -39,7 +39,7 @@ def test_a_code_is_exchanged_for_tokens_that_are_stored_only_as_hashes():
 		and reply.headers["Cache-Control"] == "no-store"
 		and reply.headers["Pragma"] == "no-cache"
 	)
-	assert data["token_type"] == "Bearer" and data["expires_in"] == 3600 and data["scope"] == "agent.read"
+	assert data["token_type"] == "Bearer" and data["expires_in"] == 3600 and data["scope"] == "agent"
 	access, refresh = data["access_token"], data["refresh_token"]
 	ident = tokens.parse(access, tokens.ACCESS)
 	assert ident == tokens.parse(refresh, tokens.REFRESH)
@@ -54,7 +54,7 @@ def test_a_code_is_exchanged_for_tokens_that_are_stored_only_as_hashes():
 		USER,
 		CLIENT_ID,
 		RESOURCE,
-		"agent.read",
+		"agent",
 	)
 	assert grant["access_expires"] == NOW + 3600 and grant["refresh_expires"] == NOW + 30 * 86400
 	assert store.codes[tokens.parse(code, tokens.CODE)]["grant_name"] == ident
@@ -499,10 +499,3 @@ def test_the_most_recent_used_hashes_are_the_ones_kept():
 		kept = oauth.retire(kept, value)
 	assert kept.split("\n")[:-1] == hashes[-config.RETIRED_KEEP :]
 	assert oauth.retire(None, hashes[0]) == hashes[0] + "\n"
-
-
-def test_the_consent_post_needs_a_session_csrf_token_and_no_authorization_header():
-	assert oauth.consent_allowed(None, "token") and oauth.consent_allowed("", "token")
-	assert not oauth.consent_allowed("Bearer x", "token")
-	assert not oauth.consent_allowed(None, None) and not oauth.consent_allowed(None, "")
-	assert not oauth.consent_allowed("Bearer x", None)

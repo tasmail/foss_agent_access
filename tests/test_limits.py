@@ -3,7 +3,7 @@ import json
 import pytest
 
 from foss_agent_access import audit, config, limits, oauth, tools
-from tests.fakes import FakeBackend, FakeStore, doctype, field, open_access
+from tests.fakes import FakeBackend, FakeStore, doctype, field
 from tests.flow import CLIENT_ID, NOW, USER, authorize_params, make_store, new_pkce, q, q_all
 
 GRANT = {"name": "g1", "user": USER, "client_id": "aac_x"}
@@ -165,7 +165,7 @@ SECRET_VALUE = "very-secret-value-123"
 
 def run(name, args, rows=None, docs=None):
 	backend = FakeBackend([ORDER], rows={"Sales Order": rows or []}, docs=docs or {})
-	return tools.run(backend, name, args, open_access("Sales Order"))
+	return tools.run(backend, name, args)
 
 
 def test_the_summary_keeps_names_and_counts_never_values():

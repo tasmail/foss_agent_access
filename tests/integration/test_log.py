@@ -79,7 +79,7 @@ def test_a_tool_call_through_the_protocol_writes_one_log_row_with_no_arguments()
 			},
 		}
 	).encode()
-	context = mcp_context("bob", store, "agent.read")
+	context = mcp_context("bob", store)
 	context.log = audit.safe_writer(store.add_log, store, lambda: None)
 	context.ip = "203.0.113.9"
 	reply = mcp_protocol.serve(

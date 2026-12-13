@@ -42,9 +42,7 @@ def assert_redirect_error(reply, code, state="st-1"):
 def test_a_valid_request_waits_for_consent_and_is_remembered_for_the_user():
 	consent, store = begin()
 	assert isinstance(consent, oauth.Consent)
-	assert (
-		consent.client.name == "Test Assistant" and consent.user == USER and consent.scopes == ("agent.read",)
-	)
+	assert consent.client.name == "Test Assistant" and consent.user == USER
 	pending = store.pending[consent.request_id]
 	assert pending == {
 		"user": USER,
@@ -53,7 +51,7 @@ def test_a_valid_request_waits_for_consent_and_is_remembered_for_the_user():
 		"state": "st-1",
 		"code_challenge": CHALLENGE,
 		"resource": RESOURCE,
-		"scope": "agent.read",
+		"scope": "agent",
 	}
 	assert len(consent.request_id) == 32
 
@@ -185,11 +183,10 @@ def test_the_resource_must_be_this_servers_mcp_url(resource):
 	assert not store.pending
 
 
-def test_scopes_are_known_and_not_repeated():
-	assert begin(scope="agent.read agent.draft")[0].scopes == ("agent.read", "agent.draft")
-	assert begin(scope=None)[0].scopes == ("agent.read",)
-	for scope in ("", "admin", "agent.read agent.read", "agent.read  agent.draft", "all"):
-		assert_redirect_error(begin(scope=scope)[0], "invalid_scope")
+def test_a_requested_scope_is_ignored_and_the_one_scope_is_granted():
+	for scope in (None, "", "agent", "admin agent.read"):
+		consent, store = begin(scope=scope)
+		assert store.pending[consent.request_id]["scope"] == "agent"
 
 
 def test_a_repeated_or_oversized_parameter_is_a_plain_error():

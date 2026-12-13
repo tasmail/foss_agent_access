@@ -243,37 +243,15 @@ def test_settings_are_the_switch_and_the_address_frappe_gives(fake):
 	assert store.get_settings() == config.Settings(True, "https://erp.example.com")
 
 
-def test_the_policy_is_read_from_the_settings_rows(fake):
+def test_only_an_enabled_system_user_other_than_administrator_may_connect(fake):
 	frappe, store = fake
-	rows = [("Sales User", "Sales Order", 1, 0), ("Sales User", "Quotation", 1, 1)]
-	frappe.db.sql_rows = rows
-	frappe.db.lists = ["Sales User"]
-	policy = store.get_policy()
-	assert policy.connect_roles == frozenset({"Sales User"})
-	assert policy.rules == (
-		("Sales User", "Sales Order", True, False),
-		("Sales User", "Quotation", True, True),
-	)
-	query = next(s for s in frappe.db.statements if "tabAgent Access Rule" in str(s[0]))
-	assert "`read`" in query[0] and query[1] == ("Agent Access Settings", "Agent Access Settings")
-
-
-def test_a_user_is_allowed_only_when_enabled_and_in_a_connect_role(fake):
-	frappe, store = fake
-	frappe.db.sql_rows = []
-	frappe.db.lists = ["Sales User"]
-	frappe.get_roles = lambda user: ["Sales User", "Guest"] if user == "a@example.com" else ["Guest"]
-	frappe.db.values[("User", "a@example.com")] = 1
-	frappe.db.values[("User", "b@example.com")] = 1
-	frappe.db.values[("User", "Administrator")] = 1
-	frappe.db.values[("User", "off@example.com")] = 0
+	frappe.db.values[("User", "a@example.com")] = Row(enabled=1, user_type="System User")
+	frappe.db.values[("User", "web@example.com")] = Row(enabled=1, user_type="Website User")
+	frappe.db.values[("User", "off@example.com")] = Row(enabled=0, user_type="System User")
+	frappe.db.values[("User", "Administrator")] = Row(enabled=1, user_type="System User")
 	assert store.user_allowed("a@example.com") is True
-	assert store.user_allowed("b@example.com") is False  # no connect role
-	assert store.user_allowed("off@example.com") is False
-	assert store.user_allowed("nobody@example.com") is False
-	frappe.get_roles = lambda user: ["Sales User"]
-	assert store.user_allowed("Administrator") is False
-	assert store.user_allowed("off@example.com") is False  # a disabled user with the right role
+	for user in ("web@example.com", "off@example.com", "Administrator", "nobody@example.com", "Guest"):
+		assert store.user_allowed(user) is False, user
 
 
 def test_the_grant_of_a_code_and_the_redirect_uris_of_all_clients(fake):

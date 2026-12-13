@@ -57,18 +57,20 @@ def test_a_permlevel_field_is_for_the_roles_that_may_read_it():
 	assert failed and "readable field" in message
 
 
-def test_password_fields_of_the_document_and_of_its_child_rows_never_come_back():
+def test_password_and_secret_named_fields_of_the_document_and_of_its_child_rows_never_come_back():
 	name = first_order("mia", 101)
 	for user in ("bob", "mia"):
 		document = run_tool(user, "get_document", {"doctype": "Faa Order", "name": name})[1]["document"]
 		assert "secret" not in document and "top-secret" not in str(document)
+		assert "api_key" not in document and "API-KEY-VALUE" not in str(document)
 		assert [row["item"] for row in document["items"]] == ["A", "B"]
 		assert all("child_pw" not in row for row in document["items"]), document["items"]
 		assert "child-secret" not in str(document)
 	schema = run_tool("bob", "get_doctype_schema", {"doctype": "Faa Order"})[1]
-	assert "secret" not in [f["fieldname"] for f in schema["fields"]]
-	failed, _ = run_tool("bob", "list_documents", {"doctype": "Faa Order", "fields": ["secret"]})
-	assert failed
+	assert not {"secret", "api_key"} & {f["fieldname"] for f in schema["fields"]}
+	for field in ("secret", "api_key"):
+		failed, _ = run_tool("bob", "list_documents", {"doctype": "Faa Order", "fields": [field]})
+		assert failed
 
 
 def test_the_documents_of_other_types_follow_their_own_rules():
