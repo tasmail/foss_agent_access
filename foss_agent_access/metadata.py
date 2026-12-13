@@ -10,20 +10,23 @@ from foss_agent_access import config
 from foss_agent_access.reply import forbidden, json_reply
 
 OFF = "Assistant access is switched off on this site (Agent Access Settings)"
-NO_HTTPS = "Assistant access needs the site to be served over https; its address is {0}"
+NO_HTTPS = (
+	"Assistant access needs the site's https address without a port, but Frappe gives {0}: "
+	"set host_name in site_config.json to https://<the site's domain>"
+)
 
 
 def site_address(url):
-	"""`https://host[:port]`, lower case, without a path or the default port; None when the address is not https."""
+	"""`https://host`, lower case, without a path; None when the address is not https or names a port other than 443
+	(Frappe adds the web server's port to `get_url()` unless `host_name` is set or the bench restarts by supervisor)."""
 	try:
 		parts = urlsplit((url or "").strip())
 		port = parts.port
 	except ValueError:
 		return None
-	if parts.scheme != "https" or not parts.hostname or "@" in parts.netloc:
+	if parts.scheme != "https" or not parts.hostname or "@" in parts.netloc or port not in (None, 443):
 		return None
-	host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
-	return f"https://{host}" + (f":{port}" if port not in (None, 443) else "")
+	return f"https://[{parts.hostname}]" if ":" in parts.hostname else f"https://{parts.hostname}"
 
 
 def active_address(settings):
