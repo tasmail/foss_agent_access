@@ -265,7 +265,28 @@ def test_each_kind_of_blocker_is_found():
 		)
 		assert backend.draft_blockers("Faa Order") == ["a notification"], event
 		notification.delete()
+	harmless = [  # Frappe never runs these on inserting a draft
+		make_blocker(
+			"Notification",
+			{
+				"name": f"Faa {event}",
+				"document_type": "Faa Order",
+				"event": event,
+				"value_changed": "amount",
+				"channel": "System Notification",
+				"subject": "Changed",
+				"message": "x",
+				"enabled": 1,
+				"recipients": [{"receiver_by_document_field": "owner"}],
+			},
+		)
+		for event in ("Value Change", "Submit", "Cancel")
+	]
 	assert backend.draft_blockers("Faa Order") == []
+	assert not draft("bob", {"customer": "C1"})[0]
+	frappe.set_user("Administrator")
+	for notification in harmless:
+		notification.delete()
 
 
 def test_a_draft_that_fails_after_the_parent_row_was_written_leaves_nothing_behind(monkeypatch):
