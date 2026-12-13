@@ -220,20 +220,24 @@ def test_the_patch_removes_the_old_schema_and_keeps_the_connections(client):
 	frappe.db.commit()
 
 
-def test_old_clients_without_a_live_connection_are_deleted_to_make_room(client):
+def test_clients_without_a_live_connection_are_deleted_to_make_room(client):
 	store = FrappeStore()
 	oauth.token(token_form(client, *make_code(client)), store)  # the fixture's client has a live grant
-	store.add_client("aac_faanew", "Faa New", [REDIRECT])
-	store.add_client("aac_faaunused", "Faa Unused", [REDIRECT])
-	old = frappe.utils.add_days(frappe.utils.now_datetime(), -31)
-	frappe.db.sql("update `tabAgent Access Client` set creation = %s where name != 'aac_faanew'", old)
-	store.delete_unused_clients(30)
-	frappe.db.commit()
-	assert frappe.db.exists("Agent Access Client", client) and frappe.db.exists(
-		"Agent Access Client", "aac_faanew"
+	for name in ("aac_faanew", "aac_faaunused", "aac_faaday", "aac_faarevoked"):
+		store.add_client(name, "Faa", [REDIRECT])
+	row = {"doctype": "Agent Access Grant", "user": email("alice"), "revoked": 1}
+	frappe.get_doc({**row, "name": "faarevoked0001", "client_id": "aac_faarevoked"}).insert(
+		ignore_permissions=True
 	)
-	assert not frappe.db.exists("Agent Access Client", "aac_faaunused")
-	frappe.delete_doc("Agent Access Client", "aac_faanew", force=True)
+	ago = lambda days: frappe.utils.add_days(frappe.utils.now_datetime(), -days)
+	for name, days in ((client, 31), ("aac_faaunused", 31), ("aac_faaday", 2), ("aac_faarevoked", 2)):
+		frappe.db.sql("update `tabAgent Access Client` set creation = %s where name = %s", (ago(days), name))
+	store.delete_unused_clients(__import__("time").time())
+	frappe.db.commit()
+	left = set(frappe.get_all("Agent Access Client", filters={"name": ["like", "aac_faa%"]}, pluck="name"))
+	assert frappe.db.exists("Agent Access Client", client)
+	assert left == {"aac_faanew", "aac_faarevoked"}  # never used: a day; used once: 30 days
+	frappe.db.sql("delete from `tabAgent Access Client` where name like 'aac_faa%%'")
 	frappe.db.commit()
 
 

@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -32,7 +33,8 @@ def test_a_client_without_a_name_is_named_after_its_redirect_host():
 
 
 def test_control_and_bidi_characters_are_removed_from_the_name_and_it_is_capped():
-	assert register(client_name="Cl\u202eaude\u200b\x07 ")[1]["client_name"] == "Claude"
+	assert register(client_name="Cl\u202eaude\u200b\x07\u2028\u2029 ")[1]["client_name"] == "Claude"
+	assert register(client_name="C\u0301\u0301\u0301laude")[1]["client_name"] == "Claude"
 	assert register(client_name="x" * 500)[1]["client_name"] == "x" * clients.MAX_NAME
 
 
@@ -70,11 +72,11 @@ def test_registration_is_refused_while_off_and_when_the_site_is_full(monkeypatch
 	monkeypatch.setattr(config, "MAX_CLIENTS", 1)
 	store = FakeStore()
 	first = register(store)[1]["client_id"]
-	store.grants["g"] = {"client_id": first, "revoked": False}
+	store.grants["g"] = {"client_id": first, "revoked": False, "refresh_expires": time.time() + 60}
 	assert register(store)[0].status == 503 and list(store.clients) == [first]
 	store.grants["g"]["revoked"] = True  # no live connection left: the old client makes room
 	assert register(store)[0].status == 201 and first not in store.clients and len(store.clients) == 1
-	assert store.deleted_unused == [clients.UNUSED_CLIENT_DAYS] * 2
+	assert len(store.deleted_unused) == 2
 
 
 @pytest.mark.parametrize(
@@ -100,6 +102,8 @@ def test_registration_is_refused_while_off_and_when_the_site_is_full(monkeypatch
 		("https://xn--e1afmkfd.example/cb", True),
 		("https://пример.example/cb", False),
 		("https://x.example/п", False),
+		("https://claude.ai%2eevil.example/cb", False),
+		("https://x.example/a%20b", True),
 		("", False),
 		(None, False),
 	],
