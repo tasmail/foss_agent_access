@@ -1,9 +1,15 @@
 """The routes the app exposes, read from the source (the wrappers need Frappe to import)."""
 
 import ast
+import importlib
+import sys
+import types
 from pathlib import Path
 
+import pytest
+
 from foss_agent_access import oauth
+from foss_agent_access.reply import Reply
 
 PACKAGE = Path(__file__).resolve().parent.parent / "foss_agent_access"
 
@@ -45,3 +51,43 @@ def test_the_consent_post_needs_a_session_csrf_token_and_no_authorization_header
 	assert oauth.consent_allowed(None, "token") and oauth.consent_allowed("", "token")
 	assert not oauth.consent_allowed("Bearer x", "token") and not oauth.consent_allowed("Bearer x", None)
 	assert not oauth.consent_allowed(None, None) and not oauth.consent_allowed(None, "")
+
+
+def load_api(monkeypatch, authorization, csrf_token):
+	"""`api.py` on a stand-in for the parts of Frappe and Werkzeug it uses; a response is just its status."""
+	frappe = types.ModuleType("frappe")
+	frappe.whitelist = lambda **kwargs: lambda function: function
+	frappe.get_request_header = lambda name: authorization if name == "Authorization" else None
+	frappe.session = types.SimpleNamespace(user="u@example.com", data={"csrf_token": csrf_token})
+	frappe.request = types.SimpleNamespace(form=types.SimpleNamespace(to_dict=lambda flat: {}))
+	limiter = types.ModuleType("frappe.rate_limiter")
+	limiter.rate_limit = lambda **kwargs: lambda function: function
+	wrappers = types.ModuleType("werkzeug.wrappers")
+	wrappers.Response = lambda body, status, headers, content_type: status
+	for name, module in (
+		("frappe", frappe),
+		("frappe.rate_limiter", limiter),
+		("werkzeug", types.ModuleType("w")),
+	):
+		monkeypatch.setitem(sys.modules, name, module)
+	monkeypatch.setitem(sys.modules, "werkzeug.wrappers", wrappers)
+	for name in ("foss_agent_access.api", "foss_agent_access.store"):
+		monkeypatch.delitem(sys.modules, name, raising=False)
+	return importlib.import_module("foss_agent_access.api")
+
+
+@pytest.mark.parametrize(("route", "logic"), [("consent", "decide"), ("disconnect", "disconnect")])
+def test_the_consent_and_disconnect_posts_run_only_behind_the_guard(monkeypatch, route, logic):
+	ran = []
+	monkeypatch.setattr(oauth, logic, lambda *args: ran.append(args) or Reply(303))
+	monkeypatch.setattr(oauth, "friendly_consent_reply", lambda reply, form: reply)
+	for authorization, csrf_token, allowed in (
+		("Bearer x", "t", False),
+		(None, None, False),
+		(None, "t", True),
+	):
+		ran.clear()
+		status = getattr(load_api(monkeypatch, authorization, csrf_token), route)()
+		assert (status, bool(ran)) == ((303, True) if allowed else (403, False))
+	monkeypatch.delitem(sys.modules, "foss_agent_access.api", raising=False)
+	monkeypatch.delitem(sys.modules, "foss_agent_access.store", raising=False)
