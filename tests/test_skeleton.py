@@ -7,7 +7,7 @@ try:
 except ModuleNotFoundError:  # Python 3.10
 	import tomli as tomllib
 
-# Hooks switched on so far: the well-known redirects, CORS, the page headers, the token confinement and the uninstall revoke.
+# The hooks: the well-known redirects, the page headers, the token confinement, the uninstall revoke, log clearing.
 ACTIVE_HOOKS = {
 	"website_redirects",
 	"after_request",

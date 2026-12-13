@@ -256,7 +256,7 @@ def test_only_an_enabled_system_user_other_than_administrator_may_connect(fake):
 		assert store.user_allowed(user) is False, user
 
 
-def test_the_grant_of_a_code_and_the_redirect_uris_of_all_clients(fake):
+def test_the_grant_of_a_code_is_remembered(fake):
 	frappe, store = fake
 	store.set_code_grant("c1", "g1")
 	assert frappe.db.statements[-1] == (
@@ -264,8 +264,6 @@ def test_the_grant_of_a_code_and_the_redirect_uris_of_all_clients(fake):
 		("Agent Access Code", "c1", "grant_name", "g1"),
 		{"update_modified": False},
 	)
-	frappe.db.lists = ["https://a.example/cb\nhttps://b.example/cb", None]
-	assert store.client_redirect_uris() == ["https://a.example/cb", "https://b.example/cb", ""]
 
 
 def test_a_pending_request_can_be_looked_at_without_being_taken(fake):

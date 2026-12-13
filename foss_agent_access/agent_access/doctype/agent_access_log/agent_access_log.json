@@ -71,7 +71,7 @@
    "label": "Result",
    "read_only": 1,
    "in_list_view": 1,
-   "description": "ok, error or limited."
+   "description": "ok or error."
   },
   {
    "fieldname": "duration_ms",

@@ -583,15 +583,6 @@ def test_a_dynamic_link_is_checked_against_the_type_the_document_names():
 	assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR
 
 
-def test_the_request_key_is_accepted_and_advertised_because_the_endpoint_implements_it():
-	failed, _, _ = draft({**GOOD, "request_key": "abc"})
-	assert not failed
-	failed, message, b = draft({**GOOD, "other": 1})
-	assert failed and "Unknown argument" in message and not [c for c in b.calls if c[0] == "create_draft"]
-	schema = tools.DEFINITIONS["create_draft"]["inputSchema"]
-	assert set(schema["properties"]) == {"doctype", "values", "request_key"}
-
-
 def test_a_lone_surrogate_is_escaped_instead_of_breaking_the_utf8_encoding():
 	from foss_agent_access.reply import dumps, json_reply
 

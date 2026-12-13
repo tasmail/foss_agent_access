@@ -36,7 +36,6 @@ def mcp_context(user, store):
 		PUBLIC,
 		{"user": email(user), "client_id": "aac_x", "name": "g1"},
 		FrappeBackend("Integration Assistant"),
-		lambda: set(),
 		counter=store,
 		log=lambda row: None,
 		ip="203.0.113.9",

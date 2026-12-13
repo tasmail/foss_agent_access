@@ -93,17 +93,6 @@ def redirect_allowed(client, redirect_uri):
 	)
 
 
-def origins(store):
-	"""The https origins of every registered redirect URI: the browser origins allowed by CORS."""
-	found = set()
-	for uri in store.client_redirect_uris():
-		parts = _parts(uri)
-		if parts and parts.scheme == "https":
-			host = f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname
-			found.add(f"https://{host}" + (f":{parts.port}" if parts.port not in (None, 443) else ""))
-	return found
-
-
 def _invalid(code, description):
 	return json_reply({"error": code, "error_description": description}, 400, no_store=True)
 

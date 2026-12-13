@@ -30,13 +30,13 @@ def authorization_server_metadata():
 
 
 @frappe.whitelist(allow_guest=True, xss_safe=True, methods=["GET"])
+@rate_limit(limit=config.GUEST_PER_IP_PER_MINUTE, seconds=60)
 def authorize():
 	"""The authorization endpoint: validate, send a guest to log in, show the consent page."""
 	outcome = oauth.begin_authorization(
 		frappe.request.args.to_dict(flat=False),
 		frappe.session.user,
 		FrappeStore(),
-		ip=frappe.local.request_ip,
 	)
 	if isinstance(outcome, oauth.NeedLogin):
 		return to_response(redirect("/login?redirect-to=" + quote(frappe.request.full_path, safe=""), 302))
@@ -63,18 +63,16 @@ def consent():
 
 
 @frappe.whitelist(allow_guest=True, xss_safe=True, methods=["POST"])
+@rate_limit(limit=config.GUEST_PER_IP_PER_MINUTE, seconds=60)
 def token():
 	"""The token endpoint; the parameters come from the form body only, never from the query string."""
-	return to_response(
-		oauth.token(frappe.request.form.to_dict(flat=False), FrappeStore(), ip=frappe.local.request_ip)
-	)
+	return to_response(oauth.token(frappe.request.form.to_dict(flat=False), FrappeStore()))
 
 
 @frappe.whitelist(allow_guest=True, xss_safe=True, methods=["POST"])
+@rate_limit(limit=config.GUEST_PER_IP_PER_MINUTE, seconds=60)
 def revoke():
-	return to_response(
-		oauth.revoke(frappe.request.form.to_dict(flat=False), FrappeStore(), ip=frappe.local.request_ip)
-	)
+	return to_response(oauth.revoke(frappe.request.form.to_dict(flat=False), FrappeStore()))
 
 
 @frappe.whitelist(allow_guest=True, xss_safe=True, methods=["POST"])

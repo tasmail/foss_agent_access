@@ -316,7 +316,6 @@ def get_document(backend, args):
 	return {"doctype": info["name"], "document": document, "note": UNTRUSTED}
 
 
-DRAFT_TOOLS = frozenset({"create_draft"})
 MAX_DRAFT_BYTES = 64 * 1024
 MAX_CHILD_ROWS = 100
 MAX_CHILD_KEYS = 50
@@ -329,10 +328,6 @@ DEFINITIONS["create_draft"] = {
 		"properties": {
 			"doctype": _DOCTYPE,
 			"values": {"type": "object"},
-			"request_key": {
-				"type": "string",
-				"description": "Optional. The same key within 10 minutes will not create a second draft.",
-			},
 		},
 		"required": ["doctype", "values"],
 		"additionalProperties": False,
@@ -400,7 +395,7 @@ def _draft_row(row, fields):
 
 
 def create_draft(backend, args):
-	args = _arguments(args, ("doctype", "values", "request_key"))
+	args = _arguments(args, ("doctype", "values"))
 	info = _info(backend, _text(args, "doctype", True))
 	problem = policy.draft_problem(info)
 	if problem:

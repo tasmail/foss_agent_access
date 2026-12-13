@@ -29,24 +29,21 @@ GRANT = {"name": "g1", "user": "a@example.com", "client_id": "aac_x"}
 LOGS, COUNTER = [], FakeStore()
 
 
-def context(origins=(), counter=None):
-	return mcp.McpContext(
-		BASE, GRANT, BACKEND, lambda: set(origins), counter or COUNTER, LOGS.append, "203.0.113.9"
-	)
+def context(counter=None):
+	return mcp.McpContext(BASE, GRANT, BACKEND, counter or COUNTER, LOGS.append, "203.0.113.9")
 
 
 def post(
 	payload,
 	headers=None,
 	content_type="application/json",
-	origins=(),
 	body=None,
 	method="POST",
 ):
 	h = Headers({"Accept": "application/json, text/event-stream", **(headers or {})})
 	data = body if body is not None else json.dumps(payload).encode()
 	request = mcp.McpRequest(method, h, data, content_type)
-	reply = mcp.serve(request, context(origins))
+	reply = mcp.serve(request, context())
 	return reply, (json.loads(reply.body) if reply.body else None)
 
 
@@ -86,6 +83,14 @@ def test_initialize_negotiates_the_legacy_version_and_offers_tools_only():
 		post(rpc("initialize", {**INIT, "protocolVersion": "1999-01-01"}))[1]["result"]["protocolVersion"]
 		== "2025-11-25"
 	)
+
+
+@pytest.mark.parametrize("version", ["2025-03-26", "2025-06-18", "2025-11-25"])
+def test_each_revision_with_a_handshake_gets_its_own_version_and_the_tools(version):
+	headers = {} if version == "2025-03-26" else {"MCP-Protocol-Version": version}
+	result = post(rpc("initialize", {**INIT, "protocolVersion": version}), headers)[1]["result"]
+	assert result["protocolVersion"] == version
+	assert post(rpc("tools/list"), headers)[1]["result"]["tools"][0]["name"] == "search_doctypes"
 
 
 @pytest.mark.parametrize(
@@ -207,27 +212,17 @@ def test_a_large_body_is_refused():
 	assert post(None, body=json.dumps(rpc("ping")).encode() + b" " * 1000)[0].status == 200
 
 
-def test_the_origin_must_be_the_site_or_a_registered_assistant_origin():
+def test_the_origin_is_absent_or_the_site_itself():
 	assert post(rpc("ping"), headers={"Origin": BASE})[0].status == 200
-	assert (
-		post(
-			rpc("ping"),
-			headers={"Origin": "https://assistant.example"},
-			origins=["https://assistant.example"],
-		)[0].status
-		== 200
-	)
 	for origin in (
+		"https://assistant.example",
 		"https://evil.example",
 		"null",
 		"http://erp.example.com",
 		BASE + ".evil.example",
 		BASE + "/",
 	):
-		assert (
-			post(rpc("ping"), headers={"Origin": origin}, origins=["https://assistant.example"])[0].status
-			== 403
-		), origin
+		assert post(rpc("ping"), headers={"Origin": origin})[0].status == 403, origin
 	assert post(rpc("ping"))[0].status == 200  # no Origin header: not a browser
 
 
@@ -235,7 +230,7 @@ def test_a_protocol_version_header_is_validated():
 	assert post(rpc("ping"), headers={"MCP-Protocol-Version": "2025-11-25"})[0].status == 200
 	reply, body = post(rpc("ping"), headers={"MCP-Protocol-Version": "2024-11-05"})
 	assert reply.status == 400 and body["error"]["code"] == mcp.UNSUPPORTED_VERSION
-	assert body["error"]["data"]["supported"] == ["2026-07-28", "2025-11-25"]
+	assert body["error"]["data"]["supported"] == ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"]
 	reply, body = post(rpc("ping", {"_meta": {mcp.META_VERSION: mcp.LATEST}}))
 	assert reply.status == 400 and body["error"]["code"] == mcp.HEADER_MISMATCH
 
@@ -244,7 +239,7 @@ def test_the_2026_revision_discovers_instead_of_initialising_and_wraps_results()
 	message, headers = modern("server/discover")
 	reply, body = post(message, headers)
 	result = body["result"]
-	assert reply.status == 200 and result["supportedVersions"] == ["2026-07-28", "2025-11-25"]
+	assert reply.status == 200 and result["supportedVersions"] == list(mcp.SUPPORTED)
 	assert (
 		result["resultType"] == "complete" and result["_meta"][mcp.META_SERVER]["name"] == "foss_agent_access"
 	)
@@ -379,103 +374,7 @@ def test_the_61st_call_of_a_minute_is_429_with_retry_after_and_runs_nothing():
 		and int(reply.headers["Retry-After"]) >= 1
 		and body["error"]["code"] == mcp.INVALID_REQUEST
 	)
-	assert len(BACKEND.calls) == before
-	assert LOGS[-1]["result"] == "limited" and LOGS[-1]["tool"] == "list_documents"
-
-
-def test_the_daily_row_budget_ends_calls_that_return_rows_with_a_readable_result():
-	counter = fresh()
-	assert call(counter)[1]["result"]["isError"] is False
-	day = int(__import__("time").time() // 86400)
-	counter.counters[f"rows:g1:{day}"] = 5000
-	reply, body = call(counter)
-	assert (
-		reply.status == 200
-		and body["result"]["isError"] is True
-		and "daily limit" in body["result"]["content"][0]["text"]
-	)
-	assert LOGS[-1]["result"] == "limited"
-	counter.counters[f"rows:g1:{day}"] = 4999
-	assert call(counter)[1]["result"]["isError"] is False  # the last row is still allowed
-	assert counter.counters[f"rows:g1:{day}"] == 5000
-
-
-def test_rows_are_counted_after_a_successful_call_only():
-	counter = fresh()
-	day = int(__import__("time").time() // 86400)
-	call(counter)
-	assert counter.counters[f"rows:g1:{day}"] == 1
-	call(counter, arguments={"doctype": "User"})
-	assert counter.counters[f"rows:g1:{day}"] == 1
-
-
-def test_an_exhausted_row_budget_does_not_stop_a_draft_which_returns_no_rows():
-	counter = fresh()
-	day = int(__import__("time").time() // 86400)
-	counter.counters[f"rows:g1:{day}"] = 5000
-	values = {"doctype": "Sales Order", "values": {"customer": "C"}}
-	reply, body = call(counter, "create_draft", values)
-	assert reply.status == 200 and body["result"]["isError"] is False and LOGS[-1]["result"] == "ok"
-
-
-# --- A6 review: the log never breaks a call, the cheap limiter first, drafts capped, keys, nothing free-form in the log ---
-
-
-def test_a_failing_log_write_never_breaks_a_call_and_is_reported_once_a_minute():
-	from foss_agent_access import audit
-
-	reports, writes = [], []
-
-	def broken(row):
-		writes.append(row)
-		raise RuntimeError("the log table is gone")
-
-	counter = FakeStore()
-	safe = audit.safe_writer(broken, counter, lambda: reports.append(1), clock=lambda: 1_800_000_000.0)
-	safe({"x": 1})
-	safe({"x": 2})
-	assert len(writes) == 2 and reports == [1]  # swallowed, reported once
-	safe_report_fails = audit.safe_writer(broken, counter, lambda: 1 / 0, clock=lambda: 1_800_000_060.0)
-	safe_report_fails({"x": 3})  # not even a failing report breaks the caller
-	good = []
-	audit.safe_writer(good.append, counter, lambda: None)({"y": 1})
-	assert good == [{"y": 1}]
-
-
-def test_a_tool_call_whose_log_write_fails_still_returns_its_result_and_a_draft_is_not_reported_as_failed():
-	from foss_agent_access import audit
-
-	counter = fresh()
-
-	def broken(row):
-		raise RuntimeError("no table")
-
-	ctx = context(counter=counter)
-	ctx.log = audit.safe_writer(broken, counter, lambda: None)
-	message = json.dumps(
-		rpc(
-			"tools/call",
-			{"name": "list_documents", "arguments": {"doctype": "Sales Order", "fields": ["name"]}},
-		)
-	).encode()
-	reply = mcp.serve(mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json"), ctx)
-	assert reply.status == 200 and json.loads(reply.body)["result"]["isError"] is False
-	values = {"doctype": "Sales Order", "values": {"customer": "C"}}
-	ctx = context(counter=counter)
-	ctx.log = audit.safe_writer(broken, counter, lambda: None)
-	message = json.dumps(rpc("tools/call", {"name": "create_draft", "arguments": values})).encode()
-	reply = mcp.serve(mcp.McpRequest("POST", Headers({"Accept": "*/*"}), message, "application/json"), ctx)
-	assert json.loads(reply.body)["result"]["isError"] is False
-
-
-def test_a_limited_call_is_logged_once_per_minute_not_once_per_refused_call():
-	counter = fresh()
-	for _ in range(60):
-		call(counter)
-	LOGS.clear()
-	for _ in range(5):
-		assert call(counter)[0].status == 429
-	assert [row["result"] for row in LOGS] == ["limited"]
+	assert len(BACKEND.calls) == before and len(LOGS) == 60
 
 
 def test_a_tool_that_raises_unexpectedly_is_logged_as_an_error_with_no_free_text(monkeypatch):
@@ -503,40 +402,6 @@ def test_the_log_keeps_no_text_of_a_failed_call():
 	assert (
 		LOGS[0]["document_type"] is None and LOGS[0]["filter_fields"] == "" and LOGS[0]["result"] == "error"
 	)
-
-
-def draft_call(counter, **extra):
-	values = {"doctype": "Sales Order", "values": {"customer": "C"}, **extra}
-	return call(counter, "create_draft", values)
-
-
-def test_drafts_are_capped_per_grant_per_hour():
-	counter = fresh()
-	for _ in range(30):
-		assert draft_call(counter)[0].status == 200
-	reply, _ = draft_call(counter)
-	assert reply.status == 429 and int(reply.headers["Retry-After"]) >= 1
-	assert call(counter)[0].status == 200  # reads are not drafts
-
-
-def test_the_same_request_key_makes_one_draft_and_a_failed_draft_gives_the_key_back():
-	counter = fresh()
-	before = len([c for c in BACKEND.calls if c[0] == "create_draft"])
-	first = draft_call(counter, request_key="k1")[1]["result"]
-	second = draft_call(counter, request_key="k1")[1]["result"]
-	assert (
-		first["isError"] is False
-		and second["isError"] is True
-		and "already made" in second["content"][0]["text"]
-	)
-	assert len([c for c in BACKEND.calls if c[0] == "create_draft"]) == before + 1
-	other = draft_call(counter, request_key="k2")[1]["result"]
-	assert other["isError"] is False
-	bad = {"doctype": "Sales Order", "values": {"nope": 1}, "request_key": "k3"}
-	assert call(counter, "create_draft", bad)[1]["result"]["isError"] is True
-	assert (
-		draft_call(counter, request_key="k3")[1]["result"]["isError"] is False
-	)  # the failed try released the key
 
 
 SURROGATE = "\\ud800"  # valid in JSON, but not a character UTF-8 can encode
