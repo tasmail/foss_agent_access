@@ -7,11 +7,11 @@ from foss_agent_access.oauth import retire
 class FakeStore:
 	"""Rows are plain dicts, as the real store returns them."""
 
-	def __init__(self, enabled=True, public_address="https://erp.example.com"):
-		self.settings = Settings(enabled, public_address)
+	def __init__(self, disabled=False, address="https://erp.example.com"):
+		self.settings = Settings(disabled, address)
 		self.admin_clients = {}
 		self.pending, self.codes, self.grants = {}, {}, {}
-		self.counters, self.logs, self.deleted_before, self.retention_days = {}, [], None, None
+		self.counters, self.logs = {}, []
 		self.ttls = {}
 		self.disabled_users = set()
 		self.full_names = {}
@@ -46,12 +46,6 @@ class FakeStore:
 
 	def add_log(self, entry):
 		self.logs.append(entry)
-
-	def get_retention_days(self):
-		return self.retention_days
-
-	def delete_logs_older_than(self, days):
-		self.deleted_before = days
 
 	def put_pending(self, request_id, data, ttl):
 		self.pending[request_id] = dict(data)

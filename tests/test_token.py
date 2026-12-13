@@ -147,10 +147,10 @@ def test_a_code_made_for_another_resource_is_refused_with_invalid_target():
 	assert redeem(store, code, verifier, resource=RESOURCE).status == 200
 
 
-def test_the_public_address_changing_after_authorization_refuses_the_code():
+def test_the_site_address_changing_after_authorization_refuses_the_code():
 	store = make_store()
 	code, verifier, _ = get_code(store)
-	store.settings = type(store.settings)(True, "https://new.example.com")
+	store.settings = type(store.settings)(False, "https://new.example.com")
 	assert_error(redeem(store, code, verifier), "invalid_target")
 
 
@@ -206,7 +206,7 @@ def test_the_request_itself_is_validated_without_errors_escaping():
 
 def test_the_token_endpoint_is_403_while_off():
 	store = make_store()
-	store.settings = type(store.settings)(False, BASE)
+	store.settings = type(store.settings)(True, BASE)
 	assert oauth.token(q_all({"grant_type": "refresh_token"}), store, NOW).status == 403
 
 
@@ -422,7 +422,7 @@ def test_revoke_needs_the_secret_not_only_the_id():
 
 def test_revoke_is_403_while_off():
 	store = make_store()
-	store.settings = type(store.settings)(False, BASE)
+	store.settings = type(store.settings)(True, BASE)
 	assert oauth.revoke(q_all({"token": "x"}), store).status == 403
 
 

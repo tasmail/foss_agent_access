@@ -133,17 +133,3 @@ def test_the_revoke_route_counts_well_formed_tokens_per_address():
 		)
 		statuses.append(api.revoke().status_code)
 	assert set(statuses[:-1]) == {200} and statuses[-1] == 429
-
-
-def test_the_retention_loop_goes_on_while_batches_are_full(monkeypatch):
-	import foss_agent_access.store as store_module
-
-	monkeypatch.setattr(store_module, "LOG_DELETE_BATCH", 2)
-	store = FrappeStore()
-	frappe.db.sql("delete from `tabAgent Access Log`")
-	for _ in range(5):
-		store.add_log({"user": "a@faa.test", "client_id": "aac_x", "tool": "t", "result": "ok"})
-	frappe.db.sql("update `tabAgent Access Log` set creation = date_sub(now(), interval 200 day)")
-	frappe.db.commit()
-	store.delete_logs_older_than(90)
-	assert frappe.db.count("Agent Access Log") == 0  # three batches: 2, 2, 1

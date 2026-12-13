@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- After the update the module is enabled: the settings keep only `disabled` (off by default), the address is the site's own
+  (`host_name`), and Log Settings keeps the activity log for 90 days.
+
 - Log and limits (A6): `Agent Access Log` without arguments or results, a daily retention job, per-user call limits, a daily
   row budget per connection, site-wide caps on the guest routes; `docs/qa-test.md`.
 

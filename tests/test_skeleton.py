@@ -14,7 +14,7 @@ ACTIVE_HOOKS = {
 	"before_request",
 	"auth_hooks",
 	"before_uninstall",
-	"scheduler_events",
+	"default_log_clearing_doctypes",
 	"portal_menu_items",
 }
 

@@ -5,8 +5,8 @@ import frappe
 
 from foss_agent_access import policy, tools
 from foss_agent_access.frappe_backend import FrappeBackend
+from tests.integration.conftest import PUBLIC
 
-PUBLIC = "https://erp.example.com"
 ALL_ROLES = ("Faa User", "Faa Owner", "Faa Manager")
 TYPES = ("Faa Order", "Faa Customer")
 
@@ -20,8 +20,7 @@ def email(name):
 def enable_module():
 	"""Switch the module on; later work packages also need the roles that may connect and the policy rules."""
 	settings = frappe.get_doc("Agent Access Settings")
-	settings.enabled = 1
-	settings.public_address = PUBLIC
+	settings.disabled = 0
 	meta = frappe.get_meta("Agent Access Settings")
 	if meta.has_field("connect_roles"):
 		settings.set("connect_roles", [{"role": r} for r in ALL_ROLES])

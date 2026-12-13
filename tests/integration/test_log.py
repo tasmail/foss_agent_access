@@ -1,9 +1,8 @@
-"""The counters, the activity log and its retention on the real cache and database."""
+"""The counters, the activity log and its clearing on the real cache and database."""
 
 import json
 
 import frappe
-import pytest
 
 from foss_agent_access import audit, mcp_protocol
 from foss_agent_access.store import FrappeStore
@@ -31,18 +30,21 @@ def row(user, tool="list_documents"):
 	)
 
 
-def test_log_rows_are_stored_and_the_old_ones_are_deleted_in_batches():
+def test_log_rows_are_stored_and_log_settings_clear_the_old_ones():
+	from frappe.core.doctype.log_settings.log_settings import _supports_log_clearing
+
+	from foss_agent_access.agent_access.doctype.agent_access_log.agent_access_log import AgentAccessLog
+
+	assert _supports_log_clearing("Agent Access Log")
 	store = FrappeStore()
 	for _ in range(3):
 		store.add_log(row("alice@faa.test"))
-	frappe.db.commit()
 	names = frappe.get_all("Agent Access Log", pluck="name", order_by="creation asc", limit_page_length=2)
 	frappe.db.sql(
 		"update `tabAgent Access Log` set creation = date_sub(now(), interval 200 day) where name in %s",
 		(tuple(names),),
 	)
-	frappe.db.commit()
-	store.delete_logs_older_than(90)
+	AgentAccessLog.clear_old_logs(90)
 	assert frappe.db.count("Agent Access Log") == 1
 	frappe.db.sql("delete from `tabAgent Access Log`")
 	frappe.db.commit()
@@ -55,19 +57,6 @@ def test_a_user_who_has_log_rows_can_be_deleted():
 	FrappeStore().add_log(row("gone@faa.test"))
 	frappe.delete_doc("User", user.name, force=True)
 	assert frappe.db.count("Agent Access Log", {"user": "gone@faa.test"}) == 1  # the row stays, the user goes
-
-
-def test_a_bad_retention_is_refused_when_the_settings_are_saved():
-	enable_module()
-	frappe.set_user("Administrator")
-	for bad in (0, -5, 7000):
-		settings = frappe.get_doc("Agent Access Settings")
-		settings.log_retention_days = bad
-		with pytest.raises(frappe.ValidationError):
-			settings.save()
-	settings = frappe.get_doc("Agent Access Settings")
-	settings.log_retention_days = 30
-	settings.save()
 
 
 def test_a_tool_call_through_the_protocol_writes_one_log_row_with_no_arguments():

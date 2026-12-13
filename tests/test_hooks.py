@@ -58,9 +58,9 @@ def defined_functions(module_path):
 	return {node.name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef)}
 
 
-def test_the_daily_job_exists_and_nothing_else_is_scheduled():
-	assert hooks.scheduler_events == {"daily": ["foss_agent_access.retention.clean"]}
-	assert "clean" in defined_functions("retention")
+def test_log_settings_clear_the_activity_log_after_90_days():
+	assert hooks.default_log_clearing_doctypes == {"Agent Access Log": 90}
+	assert "clear_old_logs" in defined_functions("agent_access/doctype/agent_access_log/agent_access_log")
 
 
 def test_every_hook_target_exists():

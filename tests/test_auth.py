@@ -225,7 +225,7 @@ def test_an_invalid_expired_or_revoked_token_on_the_mcp_path_identifies_nobody_a
 
 def test_while_the_module_is_off_a_token_logs_nobody_in(monkeypatch, live):
 	store, token = live
-	store.settings = type(store.settings)(False, BASE)
+	store.settings = type(store.settings)(True, BASE)
 	frappe = install(monkeypatch, store, header=f"Bearer {token}")
 	run_hooks(frappe)
 	assert frappe.local.session.user == "Guest" and auth.GRANT_FLAG not in frappe.local.flags
@@ -241,7 +241,7 @@ def test_the_mcp_gate_answers_401_or_403_or_lets_a_valid_token_through():
 	assert 'error="' not in missing.headers["WWW-Authenticate"]
 	assert missing.headers["Cache-Control"] == "no-store" and missing.headers["Pragma"] == "no-cache"
 	assert auth.mcp_gate(store.get_settings(), {"user": USER}, True, USER) is None
-	off = type(store.settings)(False, BASE)
+	off = type(store.settings)(True, BASE)
 	assert auth.mcp_gate(off, {"user": USER}, True, USER).status == 403
 
 

@@ -112,7 +112,7 @@ def test_the_hook_adds_only_vary_for_other_origins_or_no_origin_or_while_off(mon
 		response = Response()
 		cors.add_headers(response, request)
 		assert dict(response.headers) == {} and response.headers.added == [("Vary", "Origin")]
-	store.settings = Settings(False, "https://erp.example.com")
+	store.settings = Settings(True, "https://erp.example.com")
 	response = Response()
 	cors.add_headers(response, Request(config.TOKEN_PATH))
 	assert dict(response.headers) == {} and response.headers.added == [("Vary", "Origin")]

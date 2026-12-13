@@ -8,7 +8,7 @@ import pytest
 
 from foss_agent_access import oauth, tokens
 from foss_agent_access.store import FrappeStore
-from tests.integration.conftest import SITE, SITES_PATH
+from tests.integration.conftest import connect
 from tests.integration.helpers import PUBLIC, email, enable_module
 
 REDIRECT = "https://assistant.example/callback"
@@ -84,8 +84,7 @@ def token_form(client_id, code, verifier):
 
 def in_thread(function, results, barrier):
 	"""Run `function` with its own Frappe connection, as a request of its own would, and commit like a request does."""
-	frappe.init(site=SITE, sites_path=SITES_PATH)
-	frappe.connect()
+	connect()
 	try:
 		barrier.wait(timeout=30)
 		results.append(function())
@@ -166,7 +165,7 @@ def test_switching_the_module_off_revokes_every_grant_and_drops_the_codes(client
 	make_code(client)  # a pending code
 	frappe.db.commit()
 	settings = frappe.get_doc("Agent Access Settings")
-	settings.enabled = 0
+	settings.disabled = 1
 	settings.save()
 	frappe.db.commit()
 	assert [r["revoked"] for r in grant_rows()] == [1]

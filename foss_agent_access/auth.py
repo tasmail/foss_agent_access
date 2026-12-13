@@ -9,8 +9,7 @@ them to a user. Fail closed: any doubt is a 401.
 """
 
 from foss_agent_access import config, oauth, tokens
-from foss_agent_access.metadata import active_address, unauthorized
-from foss_agent_access.reply import forbidden
+from foss_agent_access.metadata import active_address, off_reply, unauthorized
 
 TOKEN_FLAG = "agent_access_token"
 GRANT_FLAG = "agent_access_grant"
@@ -67,7 +66,7 @@ def mcp_gate(settings, grant, token_presented, session_user):
 	"""Before the MCP endpoint does anything: 403 while off, 401 with the challenge without a valid token, else None."""
 	base = active_address(settings)
 	if base is None:
-		return forbidden()
+		return off_reply(settings)
 	if grant is None or session_user != grant["user"]:  # the session must be the token's user, else refuse
 		return unauthorized(base, token_presented)
 	return None

@@ -64,9 +64,6 @@ GUEST_PER_MINUTE = 600
 GUEST_PER_IP_PER_MINUTE = 30
 DRAFTS_PER_HOUR = 30
 DRAFT_KEY_TTL = 600
-LOG_RETENTION_DAYS = 90
-LOG_DELETE_BATCH = 5000
-LOG_DELETE_BATCHES = 200
 
 # Used refresh hashes remembered per grant for reuse detection (64 hex characters and a newline each). An older one is
 # still refused, because only the current hash is accepted; it just no longer revokes the grant.
@@ -76,7 +73,8 @@ RETIRED_ENTRY = 65
 
 @dataclass(frozen=True)
 class Settings:
-	"""The two values of `Agent Access Settings` that the OAuth layer reads."""
+	"""What the OAuth layer reads of the site: the emergency switch of `Agent Access Settings` and the site's address
+	(Frappe's `get_url()`), which is the issuer and the base of the MCP URL."""
 
-	enabled: bool = False
-	public_address: str = ""
+	disabled: bool = False
+	address: str = ""
