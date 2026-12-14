@@ -502,18 +502,74 @@ def test_an_unreadable_link_and_a_bad_link_value_give_the_one_uniform_answer():
 	assert not failed and not [c for c in b.calls if c[0] == "links_readable"]  # an empty link is not a link
 
 
-def test_a_dynamic_link_is_checked_against_the_type_the_document_names():
-	dyn = doctype(
-		"Dyn",
-		[
-			field("ref_type", "Link", options="DocType", writable=True),
-			field("ref", "Dynamic Link", options="ref_type", writable=True),
-		],
-		is_submittable=True,
-	)
-	b = FakeBackend([dyn])
+DYN = doctype(
+	"Dyn",
+	[
+		field("ref_type", "Link", options="DocType", writable=True),
+		field("ref", "Dynamic Link", options="ref_type", writable=True),
+		field("rows", "Table", options="Dyn Row", writable=True),
+	],
+	is_submittable=True,
+	child_fields={
+		"Dyn Row": [
+			{"fieldname": "row_type", "fieldtype": "Link", "options": "DocType", "writable": True},
+			{"fieldname": "row_ref", "fieldtype": "Dynamic Link", "options": "row_type", "writable": True},
+		]
+	},
+)
+
+
+def dyn_backend():
+	closed = [
+		doctype("User", [field("email")], module="Core"),
+		doctype("Settings", [], issingle=True),
+		doctype("Agent Access Grant", []),
+	]
+	return FakeBackend([DYN, doctype("Customer", [field("title")]), *closed])
+
+
+def test_a_dynamic_link_checks_only_the_named_document_not_the_type_selector():
+	b = dyn_backend()
 	result = call(b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": "Customer", "ref": "C1"}})
 	assert not result["isError"]
-	assert ("links_readable", (("DocType", "Customer"), ("Customer", "C1"))) in b.calls
-	result = call(b, "create_draft", {"doctype": "Dyn", "values": {"ref": "C1"}})
-	assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR
+	assert ("links_readable", (("Customer", "C1"),)) in b.calls  # never ("DocType", "Customer")
+	b.unreadable = {("Customer", "SECRET")}  # the real backend answers the same for a missing document
+	for values in (
+		{"ref": "C1"},
+		{"ref_type": "Customer", "ref": "SECRET"},
+		{"ref_type": "Nope", "ref": "C1"},
+		{"ref_type": 5, "ref": "C1"},
+	):
+		result = call(b, "create_draft", {"doctype": "Dyn", "values": values})
+		assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR, values
+	b.calls.clear()
+	assert not call(b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": "Customer"}})["isError"]
+	assert not [
+		c for c in b.calls if c[0] == "links_readable"
+	]  # a type selector alone is not a document link
+
+
+def test_a_dynamic_link_to_a_type_the_read_tools_close_is_refused_with_the_same_answer():
+	for closed in ("User", "Settings", "Agent Access Grant"):
+		b = dyn_backend()
+		result = call(b, "create_draft", {"doctype": "Dyn", "values": {"ref_type": closed, "ref": closed}})
+		assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR, closed
+		assert not [c for c in b.calls if c[0] in ("links_readable", "create_draft")]
+
+
+def test_a_dynamic_link_in_a_child_row_is_checked_like_one_in_the_parent():
+	b = dyn_backend()
+	rows = [{"row_type": "Customer", "row_ref": "C1"}, {"row_type": "Customer", "row_ref": "C2"}]
+	result = call(b, "create_draft", {"doctype": "Dyn", "values": {"rows": rows}})
+	assert not result["isError"]
+	assert ("links_readable", (("Customer", "C1"), ("Customer", "C2"))) in b.calls
+	for row in (
+		{"row_ref": "C1"},
+		{"row_type": "User", "row_ref": "x"},
+		{"row_type": "Customer", "row_ref": "SECRET"},
+	):
+		b = dyn_backend()
+		b.unreadable = {("Customer", "SECRET")}
+		result = call(b, "create_draft", {"doctype": "Dyn", "values": {"rows": [row]}})
+		assert result["isError"] and result["content"][0]["text"] == tools.LINK_ERROR, row
+		assert not [c for c in b.calls if c[0] == "create_draft"]

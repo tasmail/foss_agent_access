@@ -141,10 +141,13 @@ class FrappeBackend:
 
 	@_guarded
 	def draft_blockers(self, doctype):
-		"""What on this site would act when a draft of the type is inserted (checked at every call, plan 6.2)."""
+		"""What on this site would act when a draft of the type is inserted (checked at every call, plan 6.2). A Submit or
+		Cancel notification never fires on a draft. A Value Change one does not fire on a plain insert; a controller whose
+		after_insert saves the document again can fire it (e.g. Asset Shift Allocation), a known gap kept so that stock
+		types such as Material Request stay draftable."""
 		found = []
 		exists = frappe.db.exists
-		after_save_events = ["New", "Save", "Value Change", "Method", "Custom", "Days After", "Days Before"]
+		after_save_events = ["New", "Save", "Method", "Custom", "Days After", "Days Before"]
 		if exists(
 			"Notification", {"document_type": doctype, "enabled": 1, "event": ["in", after_save_events]}
 		):
@@ -180,7 +183,8 @@ class FrappeBackend:
 		"""Whether the user may read every linked document: Frappe's own link check does not ask. A missing document and
 		an unreadable one are the same answer, so that this cannot be used to find out what exists."""
 		return all(
-			frappe.db.exists(doctype, name) and frappe.has_permission(doctype, "read", doc=name)
+			frappe.db.exists(doctype, {"name": name})  # a dict: `exists(x, x)` is always true for a name
+			and frappe.has_permission(doctype, "read", doc=name)
 			for doctype, name in links
 		)
 

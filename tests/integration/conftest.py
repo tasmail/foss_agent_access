@@ -133,6 +133,18 @@ def build_world():
 						"fetch_from": "linked.note",
 					},
 					{"fieldname": "user_link", "fieldtype": "Link", "label": "User link", "options": "User"},
+					{
+						"fieldname": "party_type",
+						"fieldtype": "Link",
+						"label": "Party type",
+						"options": "DocType",
+					},
+					{
+						"fieldname": "party",
+						"fieldtype": "Dynamic Link",
+						"label": "Party",
+						"options": "party_type",
+					},
 				],
 				"permissions": [
 					{"role": "Faa User", "read": 1, "write": 1, "create": 1, "delete": 0, "submit": 1},

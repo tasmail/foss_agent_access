@@ -105,6 +105,47 @@ def test_a_link_to_a_document_the_user_cannot_read_is_refused_with_one_answer_wh
 	assert not draft("alice", {"customer": "C1"})[0]
 
 
+def test_a_dynamic_link_needs_read_access_to_the_named_document_only():
+	assert not frappe.has_permission("DocType", "read", user=email("bob"))
+	failed, data = draft("bob", {"customer": "C1", "party_type": "Faa Customer", "party": "C1"})
+	assert not failed, data
+	assert frappe.db.get_value("Faa Order", data["name"], ["party_type", "party"]) == ("Faa Customer", "C1")
+	answers = set()
+	for values in (
+		{"party_type": "Faa Customer", "party": "ZZZ"},
+		{"party_type": "Faa Secret", "party": "L1"},
+		{"party_type": "Faa No Such Type", "party": "C1"},
+		{"party": "C1"},
+	):
+		failed, message = draft("bob", {"customer": "C1", **values})
+		assert failed, values
+		answers.add(message)
+	assert answers == {tools.LINK_ERROR}
+	failed, message = draft("alice", {"customer": "C1", "party_type": "Faa Customer", "party": "C2"})
+	assert failed and message == tools.LINK_ERROR  # C2 is outside alice's user permission
+
+
+def test_a_dynamic_link_to_a_closed_type_is_refused_even_for_a_user_who_may_read_it():
+	frappe.set_user("Administrator")
+
+	def as_admin(party_type, party):
+		values = {"customer": "C1", "party_type": party_type, "party": party}
+		result = tools.run(FrappeBackend("x"), "create_draft", {"doctype": "Faa Order", "values": values})[0]
+		return result["isError"], result["content"][0]["text"]
+
+	assert not as_admin("Faa Customer", "C1")[0]
+	for party_type, party in (("User", "Administrator"), ("System Settings", "System Settings")):
+		assert as_admin(party_type, party) == (True, tools.LINK_ERROR), party_type
+
+
+def test_a_name_equal_to_its_type_is_not_taken_as_an_existing_document():
+	frappe.set_user("Administrator")
+	backend = FrappeBackend()
+	assert backend.links_readable([("Faa Customer", "C1")])
+	for link in (("Faa No Such Type", "Faa No Such Type"), ("System Settings", "System Settings")):
+		assert not backend.links_readable([link]), link
+
+
 def test_no_secret_comes_in_through_fetch_from():
 	failed, _ = draft("bob", {"customer": "C1", "linked": "L1"})
 	assert failed
@@ -135,6 +176,26 @@ def make_notification():
 			"recipients": [{"receiver_by_document_field": "owner"}],
 		}
 	).insert()
+
+
+@pytest.mark.parametrize("event", ["New", "Save", "Method", "Custom"])
+def test_a_notification_that_can_act_on_a_draft_is_a_blocker(event):
+	notification = make_blocker(
+		"Notification",
+		{
+			"name": f"Faa {event}",
+			"document_type": "Faa Order",
+			"event": event,
+			"method": "after_insert",
+			"channel": "System Notification",
+			"subject": "x",
+			"message": "x",
+			"enabled": 1,
+			"recipients": [{"receiver_by_document_field": "owner"}],
+		},
+	)
+	assert FrappeBackend().draft_blockers("Faa Order") == ["a notification"]
+	notification.delete()
 
 
 def test_a_type_with_a_notification_is_refused_for_drafts():
@@ -245,7 +306,30 @@ def test_each_kind_of_blocker_is_found():
 		)
 		assert backend.draft_blockers("Faa Order") == ["a notification"], event
 		notification.delete()
+	harmless = [  # Frappe never runs these on inserting a draft
+		make_blocker(
+			"Notification",
+			{
+				"name": f"Faa {event}",
+				"document_type": "Faa Order",
+				"event": event,
+				"value_changed": "amount",
+				"channel": "System Notification",
+				"subject": "Changed",
+				"message": "x",
+				"enabled": 1,
+				"recipients": [{"receiver_by_document_field": "owner"}],
+			},
+		)
+		for event in ("Value Change", "Submit", "Cancel")
+	]
 	assert backend.draft_blockers("Faa Order") == []
+	logs = frappe.db.count("Notification Log")
+	assert not draft("bob", {"customer": "C1", "amount": 5})[0]
+	assert frappe.db.count("Notification Log") == logs
+	frappe.set_user("Administrator")
+	for notification in harmless:
+		notification.delete()
 
 
 def test_a_draft_that_fails_after_the_parent_row_was_written_leaves_nothing_behind(monkeypatch):

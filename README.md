@@ -24,10 +24,12 @@ OAuth 2.1 authorization, so that every user can connect their own AI assistant t
   `credential`, `api_key`, `access_key`, `consumer_key`, `encryption_key`, `auth_key`, `app_key`, `private_key`, also
   without `_`). Results are capped (50 rows, 10 filters, 256 KB) and marked as untrusted data.
 - **Writing:** only `create_draft`: a draft (docstatus 0) of a submittable type the user may create, only writable fields,
-  every link readable by the user, refused when a notification, webhook, assignment rule, server script, workflow, energy
-  point rule or milestone tracker would act on insert, never ToDo, Communication or Comment. The draft gets an Info comment
-  naming the assistant and the user. The user confirms it by submitting it in Desk. No tool submits, cancels, changes or
-  deletes a document.
+  every linked document readable by the user (for a Dynamic Link, the document it names, of a type the read tools open),
+  refused when a notification that can act on a draft (New, Save, Method, Custom, Days Before or After; not Submit or
+  Cancel, nor Value Change, which does not fire on a plain insert but can when a controller's after_insert saves the
+  document again), webhook, assignment rule, server script, workflow, energy point rule or milestone tracker is enabled
+  for the type, never ToDo, Communication or Comment. The draft gets an Info comment naming the assistant and the user.
+  The user confirms it by submitting it in Desk. No tool submits, cancels, changes or deletes a document.
 - **The user's page** `/assistant-connections` lists the connected assistants with Disconnect (also in the portal menu).
 - **Log:** every tool call writes a row to `Agent Access Log` (user, assistant, tool, type, record, row count, filter
   field names, outcome, duration, address), never the arguments, filter values or the result. A failing write never
