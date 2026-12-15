@@ -34,7 +34,8 @@ OAuth 2.1 authorization, so that every user can connect their own AI assistant t
 - **Log:** every tool call writes a row to `Agent Access Log` (user, assistant, tool, type, record, row count, filter
   field names, outcome, duration, address), never the arguments, filter values or the result. A failing write never
   fails the call; the Error Log gets its exception type. Log Settings deletes rows after 90 days.
-- **Limits:** 60 tool calls a minute per user and assistant; Frappe's rate limiter on the guest routes (30 a minute per
+- **Limits:** 60 tool calls a minute per user and assistant; over it the endpoint answers 503 with `Retry-After` and a
+  JSON-RPC error (not 429, which some proxies replace with their own page, losing `Retry-After`). Frappe's rate limiter on the guest routes (30 a minute per
   address for authorize, token and revoke, 20 registrations an hour per address; over it Frappe answers 429 with its own
   JSON error and no `Retry-After`).
 - **Protocol:** MCP over Streamable HTTP with JSON responses, revisions 2025-06-18, 2025-11-25 and 2026-07-28 (not

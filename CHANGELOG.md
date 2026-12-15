@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The call limit of the MCP endpoint answers 503 with `Retry-After` instead of 429, which some proxies replace with
+  their own page.
+
 - Simplified. After the update the module is enabled: `disabled` is the only setting and the address is the site's own
   (set `host_name`). Any enabled System User except Administrator may connect; one scope `agent`; read access is the
   user's own permissions minus a fixed denylist and secret-named fields; `create_draft` for submittable types, confirmed by

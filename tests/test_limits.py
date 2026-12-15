@@ -90,3 +90,8 @@ def test_the_summary_of_a_failed_or_odd_call_is_safe():
 		"x", {"filters": [[f"f{i}", "=", 1] for i in range(30)]}, {"doctype": "T", "rows": []}
 	)
 	assert len(capped["filter_fields"].split(", ")) == tools.MAX_FILTERS
+
+
+def test_retry_after_rounds_up_so_that_waiting_it_out_always_reaches_the_next_minute():
+	assert limits.Limited(59.7).retry_after == 60
+	assert limits.Limited(0.2).retry_after == 1

@@ -357,14 +357,14 @@ def test_listing_and_pinging_are_not_calls():
 	assert LOGS == [] and counter.counters == {}
 
 
-def test_the_61st_call_of_a_minute_is_429_with_retry_after_and_runs_nothing():
+def test_the_61st_call_of_a_minute_is_503_with_retry_after_and_runs_nothing():
 	counter = fresh()
 	for _ in range(60):
 		assert call(counter)[0].status == 200
 	before = len(BACKEND.calls)
 	reply, body = call(counter)
 	assert (
-		reply.status == 429
+		reply.status == 503
 		and int(reply.headers["Retry-After"]) >= 1
 		and body["error"]["code"] == mcp.INVALID_REQUEST
 	)

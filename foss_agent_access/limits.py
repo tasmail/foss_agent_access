@@ -4,6 +4,8 @@ only on the address or a form field. The guest routes use Frappe's rate limiter 
 A counter is anything with `incr(key, amount, ttl) -> new value` (the store keeps them in the cache).
 """
 
+import math
+
 from foss_agent_access import config
 
 
@@ -12,7 +14,7 @@ class Limited(Exception):
 
 	def __init__(self, retry_after):
 		super().__init__("Too many requests")
-		self.retry_after = max(1, int(retry_after))
+		self.retry_after = max(1, math.ceil(retry_after))
 
 
 def check_call(counter, grant, now):
