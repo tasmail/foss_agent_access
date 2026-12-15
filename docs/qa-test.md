@@ -61,7 +61,7 @@ Expected: `token_type`, `expires_in` and `scope: agent` printed, the header writ
 | `create_draft` with `{"doctype":"Material Request","values":{"material_request_type":"Purchase","schedule_date":"2026-12-31","items":[{"item_code":"<item>","qty":1,"schedule_date":"2026-12-31","warehouse":"<warehouse>"}]}}` | a name; in Desk the document is a draft owned by `qa@example.com` with an Info comment naming "QA client"; Submit works there |
 | `create_draft` as above with `"docstatus":1` | the key is ignored, a draft with docstatus 0 |
 | `create_draft` of `ToDo`, of a non-submittable type, or with a link to a record the user cannot read | a tool error, no document |
-| 61 calls within one clock minute (the counter resets at the start of each minute, so start right after it) | the 61st answers 429, from the app as JSON with `Retry-After`; on a Press-hosted site it may be Press's own 429 page without `Retry-After`; the check is the status 429 |
+| 61 calls within one clock minute (the counter resets at the start of each minute, so start right after it) | the 61st answers 503 with `Retry-After` and a JSON-RPC error |
 
 ## 4. Who may not connect
 

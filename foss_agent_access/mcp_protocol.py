@@ -232,7 +232,10 @@ def _call_tool(context, name, arguments):
 		limits.check_call(context.counter, context.grant, time.time())
 	except limits.Limited as error:
 		raise McpError(
-			INVALID_REQUEST, "Too many requests", 429, headers={"Retry-After": str(error.retry_after)}
+			INVALID_REQUEST,
+			"Too many requests, retry later",
+			503,
+			headers={"Retry-After": str(error.retry_after)},
 		) from None
 	try:
 		result, summary = tools.run(context.backend, name, arguments)
