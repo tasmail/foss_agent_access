@@ -1,6 +1,6 @@
 [project]
 name = "foss_agent_access"
-authors = [{ name = "FOSS-On-Line", email = "foss@foss.ua" }]
+authors = [{ name = "Andrii Tkachenko", email = "foss@foss.ua" }]
 description = "AI Assistant Access: lets users connect their own AI assistants to their ERPNext account (Frappe v15)"
 requires-python = ">=3.10"
 readme = "README.md"
