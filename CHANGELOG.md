@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The licence is now AGPL-3.0-or-later; releases published before this change stay under MIT.
+
 - The call limit of the MCP endpoint answers 503 with `Retry-After` instead of 429, which some proxies replace with
   their own page.
 
