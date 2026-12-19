@@ -62,5 +62,5 @@ apps/foss_agent_access/tests/integration` from the `sites` folder. Rules for con
 
 ## Licence
 
-Copyright (c) 2026 FOSS-On-Line. Licensed under the GNU AGPL-3.0-or-later; versions released before this change remain available under the MIT licence they were published with. See `LICENSE`.
+Copyright (c) 2026 Andrii Tkachenko. Licensed under the GNU AGPL-3.0-or-later; versions released before this change remain available under the MIT licence they were published with. See `LICENSE`.
 No code is copied from other projects.
