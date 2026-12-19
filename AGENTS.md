@@ -36,7 +36,7 @@ Plan approval never authorises a side effect, a merge or a deploy. Nothing is pu
   success. Tokens are never printed in tests or logs.
 - **Never end with uncommitted changes**: commit and push on a branch, or ask.
 - **Do not claim what is not true** in the README or any text: no claim beyond the code, no compatibility or security claims that are not tested.
-- **No code from `Frappe_Assistant_Core`** (AGPL-3.0); it is not an MIT-compatible source. Code copied from any other project is
+- **No code from `Frappe_Assistant_Core`** (AGPL-3.0). Code copied from any other project is
   named in the README with its licence.
 - No `override_whitelisted_methods` (only the last override of a method wins, so apps collide).
 - Customer texts say "AI assistant" («ШІ-помічник»); the technical names (`foss_agent_access`, the DocTypes `Agent Access *`, the

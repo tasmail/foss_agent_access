@@ -3,7 +3,7 @@ app_title = "AI Assistant Access"
 app_publisher = "FOSS-On-Line"
 app_description = "AI Assistant Access: lets users connect their own AI assistants to their ERPNext account"
 app_email = "foss@foss.ua"
-app_license = "mit"
+app_license = "AGPL-3.0-or-later"
 
 required_apps = ["frappe"]
 
