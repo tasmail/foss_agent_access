@@ -5,7 +5,7 @@ Rules for AI coding agents and humans working in this repository. The plan of th
 
 ## Scope and status
 
-The app makes a Frappe v15 site a remote MCP server with its own OAuth authorization, so that users connect their own AI
+The app makes a Frappe v15 or v16 site a remote MCP server with its own OAuth authorization, so that users connect their own AI
 assistants to their own account: dynamic client registration, consent, tokens, confinement, read tools, `create_draft`,
 the "Connected assistants" page, the log and the call limit (see the README). The owner keeps it small: one switch, one
 scope, a fixed denylist, no rules or roles tables. Do not add a feature, a setting, a DocType or an endpoint without the
@@ -47,7 +47,7 @@ Plan approval never authorises a side effect, a merge or a deploy. Nothing is pu
 
 ## Code conventions
 
-- Frappe v15 only (`frappe>=15,<16` in `[tool.bench.frappe-dependencies]`, `dependencies = []` in `pyproject.toml`), flit, Python `>=3.10`.
+- Frappe v15 and v16 (`frappe>=15,<17` in `[tool.bench.frappe-dependencies]`, `dependencies = []` in `pyproject.toml`), flit, Python `>=3.10`.
 - **Tabs**, line length 110 (`ruff format`).
 - Commit messages: one imperative English sentence without a prefix ("Add ...", "Fix ..."), one logical change per commit.
 - Unit tests run without a bench; `tests/integration` runs in the bench job of CI (see the README) and is skipped without Frappe. Logic lives in modules that do not import Frappe at module level and take the database as a

@@ -1,7 +1,7 @@
 [project]
 name = "foss_agent_access"
 authors = [{ name = "Andrii Tkachenko", email = "foss@foss.ua" }]
-description = "AI Assistant Access: lets users connect their own AI assistants to their ERPNext account (Frappe v15)"
+description = "AI Assistant Access: lets users connect their own AI assistants to their ERPNext account (Frappe v15 and v16)"
 requires-python = ">=3.10"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -14,7 +14,7 @@ build-backend = "flit_core.buildapi"
 
 # Declared for bench, not as a pip dependency: pip could resolve the wrong `frappe` package from PyPI.
 [tool.bench.frappe-dependencies]
-frappe = ">=15.0.0,<16.0.0"
+frappe = ">=15.0.0,<17.0.0"
 
 [tool.ruff]
 line-length = 110
