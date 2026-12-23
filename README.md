@@ -1,6 +1,6 @@
 # foss_agent_access
 
-AI Assistant Access («Доступ для ШІ-помічників»): a Frappe v15 app that makes the site a remote MCP server with its own
+AI Assistant Access («Доступ для ШІ-помічників»): a Frappe v15 and v16 app that makes the site a remote MCP server with its own
 OAuth 2.1 authorization, so that every user can connect their own AI assistant to their own account.
 
 ## What it does
@@ -55,8 +55,8 @@ How to check it all on a test site: `docs/qa-test.md`.
 
 ## Development
 
-Frappe v15 only. Unit tests need no bench: `pip install ruff==0.17.3 pytest==9.2.0 pytest-cov==7.1.0 tomli`, then
-`ruff check . && ruff format --check . && pytest --cov`. `tests/integration` runs in CI on a real bench (Frappe 15, MariaDB,
+Frappe v15 and v16. Unit tests need no bench: `pip install ruff==0.17.3 pytest==9.2.0 pytest-cov==7.1.0 tomli`, then
+`ruff check . && ruff format --check . && pytest --cov`. `tests/integration` runs in CI on a real bench (Frappe 15 and Frappe 16, MariaDB,
 Redis); on your own throwaway site: `FAA_SITE=<site> FAA_SITES_PATH=<bench>/sites python -m pytest
 apps/foss_agent_access/tests/integration` from the `sites` folder. Rules for contributors: `AGENTS.md`.
 
