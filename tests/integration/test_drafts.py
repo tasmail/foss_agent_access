@@ -272,19 +272,20 @@ def test_each_kind_of_blocker_is_found():
 	frappe.set_user("Administrator")
 	backend = FrappeBackend()
 	assert backend.draft_blockers("Faa Order") == []
-	rule = make_blocker(
-		"Energy Point Rule",
-		{
-			"rule_name": "Faa rule",
-			"reference_doctype": "Faa Order",
-			"for_doc_event": "New",
-			"points": 1,
-			"user_field": "owner",
-			"enabled": 1,
-		},
-	)
-	assert backend.draft_blockers("Faa Order") == ["an energy point rule"]
-	rule.delete()
+	if frappe.db.exists("DocType", "Energy Point Rule"):  # Frappe 16 has no energy points
+		rule = make_blocker(
+			"Energy Point Rule",
+			{
+				"rule_name": "Faa rule",
+				"reference_doctype": "Faa Order",
+				"for_doc_event": "New",
+				"points": 1,
+				"user_field": "owner",
+				"enabled": 1,
+			},
+		)
+		assert backend.draft_blockers("Faa Order") == ["an energy point rule"]
+		rule.delete()
 	tracker = make_blocker("Milestone Tracker", {"document_type": "Faa Order", "track_field": "customer"})
 	assert backend.draft_blockers("Faa Order") == ["a milestone tracker"]
 	tracker.delete()

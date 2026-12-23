@@ -49,7 +49,9 @@ def _client_input_error(error):
 	"""A value the assistant sent that cannot be stored: its mistake, not a fault of the site, so no Error Log row."""
 	if isinstance(error, (ValueError, TypeError, OverflowError)):
 		return True
-	return type(error).__module__.startswith("pymysql") and bool(error.args) and error.args[0] in DATA_ERRORS
+	# the driver is PyMySQL on Frappe 15 and mysqlclient (`MySQLdb`) on Frappe 16
+	driver = type(error).__module__.startswith(("pymysql", "MySQLdb"))
+	return driver and bool(error.args) and error.args[0] in DATA_ERRORS
 
 
 DRAFT_FAILED = "The draft could not be created. Check that every required field has a valid value."
