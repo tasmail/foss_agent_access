@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Frappe 16: the "Agent Access" module is on the ERPNext rail (a `Dock` mounted on ERPNext); uninstall removes it.
+
 - The licence is now AGPL-3.0-or-later; releases published before this change stay under MIT.
 
 - The call limit of the MCP endpoint answers 503 with `Retry-After` instead of 429, which some proxies replace with

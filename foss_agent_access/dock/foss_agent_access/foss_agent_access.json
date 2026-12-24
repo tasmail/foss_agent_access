@@ -1,0 +1,24 @@
+{
+ "app": "foss_agent_access",
+ "creation": "2026-12-24 12:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Dock",
+ "idx": 0,
+ "items": [
+  {
+   "added": 0,
+   "hidden": 0,
+   "icon": "bot",
+   "link_to": "Agent Access",
+   "link_type": "Sidebar",
+   "title": "Agent Access"
+  }
+ ],
+ "modified": "2026-12-24 12:00:00.000000",
+ "modified_by": "Administrator",
+ "mount_on": "erpnext",
+ "name": "foss_agent_access",
+ "owner": "Administrator",
+ "standard": 1,
+ "user": ""
+}
