@@ -2,7 +2,7 @@
 
 This module builds what the pages show and decides who may see it; the templates only print it, every value escaped.
 Texts go through `translate`, which is Frappe's `_`; every string literal passed to it must be in `translations/uk.csv`
-(a test checks that). A page shows nothing to anyone but the user the request or the grant belongs to.
+or be one Frappe already translates, which the file must not override (tests check that). A page shows nothing to anyone but the user the request or the grant belongs to.
 """
 
 import time

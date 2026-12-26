@@ -156,6 +156,10 @@ def test_every_value_a_template_prints_is_escaped_and_the_forms_carry_a_csrf_tok
 		assert "frappe.csrf_token" not in source and "<script" not in source
 
 
+# Texts Frappe itself translates: our file must not give them another value (tests/integration/test_translations.py).
+STANDARD = {"Deny"}
+
+
 def test_every_text_passed_to_translate_has_a_ukrainian_translation():
 	source = (PACKAGE / "pages.py").read_text()
 	literals = set(re.findall(r'translate\(\s*"((?:[^"\\]|\\.)*)"', source))
@@ -164,8 +168,9 @@ def test_every_text_passed_to_translate_has_a_ukrainian_translation():
 		rows = list(csv.reader(handle))
 	assert all(len(row) == 2 and row[0] and row[1] for row in rows)
 	translated = dict(rows)
-	assert literals <= set(translated), literals - set(translated)
+	assert literals <= set(translated) | STANDARD, literals - set(translated) - STANDARD
 	assert set(translated) <= literals, set(translated) - literals
+	assert not STANDARD & set(translated), STANDARD & set(translated)
 	for source_text, text in translated.items():
 		assert text != source_text
 		assert source_text.count("{0}") == text.count("{0}")
